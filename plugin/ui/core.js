@@ -69,9 +69,9 @@
 
     const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620 });
     const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
-    const VALID_SKINS = new Set(['paper', 'sky', 'lavender', 'peach', 'sage']);
-    const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'paper', mode: 'light' });
-    if (!VALID_SKINS.has(savedSkinPref.preset)) savedSkinPref.preset = 'paper';
+    const VALID_SKINS = new Set(['her', 'sky', 'night']);
+    const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'her' });
+    if (!VALID_SKINS.has(savedSkinPref.preset)) savedSkinPref.preset = 'her';
 
     const state = {
       open: standalone,
@@ -128,11 +128,9 @@
     }
 
     function applySkin() {
-      const preset = VALID_SKINS.has(state.skinPref?.preset) ? state.skinPref.preset : 'paper';
-      const modePref = state.skinPref?.mode || 'light';
-      const resolvedTheme = modePref === 'auto' ? (state.skin.theme || 'light') : modePref;
+      const preset = VALID_SKINS.has(state.skinPref?.preset) ? state.skinPref.preset : 'her';
       root.setAttribute('data-skin', preset);
-      root.setAttribute('data-theme', resolvedTheme);
+      root.setAttribute('data-theme', preset === 'night' ? 'dark' : 'light');
       root.style.removeProperty('--acc');
     }
 
@@ -605,16 +603,10 @@
                 <button type="button" class="dsh-btn" aria-pressed="${state.settingsOpen ? 'true' : 'false'}" data-action="toggle-settings">外观</button>
                 ${state.settingsOpen ? `
                   <div class="dsh-pop-menu">
-                    <div class="dsh-menu-label">皮肤</div>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'paper' ? ' on' : ''}" data-skin-preset="paper"><span>素白</span><span class="dsh-swatch" style="background:#1b1d22"></span></button>
+                    <div class="dsh-menu-label">外观</div>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'her' ? ' on' : ''}" data-skin-preset="her"><span>素白</span><span class="dsh-swatch" style="background:#fafafb"></span></button>
                     <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'sky' ? ' on' : ''}" data-skin-preset="sky"><span>蓝玻</span><span class="dsh-swatch" style="background:#1d61d1"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'lavender' ? ' on' : ''}" data-skin-preset="lavender"><span>浅紫</span><span class="dsh-swatch" style="background:#7c5cff"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'peach' ? ' on' : ''}" data-skin-preset="peach"><span>蜜桃</span><span class="dsh-swatch" style="background:#e26654"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'sage' ? ' on' : ''}" data-skin-preset="sage"><span>青瓷</span><span class="dsh-swatch" style="background:#1f7a53"></span></button>
-                    <div class="dsh-menu-label">明暗</div>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'light' ? ' on' : ''}" data-skin-mode="light"><span>浅色</span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'dark' ? ' on' : ''}" data-skin-mode="dark"><span>深色</span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'auto' ? ' on' : ''}" data-skin-mode="auto"><span>自动</span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'night' ? ' on' : ''}" data-skin-preset="night"><span>暗夜</span><span class="dsh-swatch" style="background:#17191d"></span></button>
                   </div>
                 ` : ''}
               </div>

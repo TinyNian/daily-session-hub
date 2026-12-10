@@ -1,19 +1,19 @@
 /* 任务总管（Daily Session Hub）样式
-   - 默认「素白」1:1 复刻 1205 现场看板：素白纸面 #fafafb + 晨雾微光 + 冰蓝/松绿/琥珀多辅助色
-   - 5 套独立皮肤：素白(paper) / 蓝玻(sky) / 浅紫(lavender) / 蜜桃(peach) / 青瓷(sage)
-   - 规整圆角矩形按钮（全统一 1px 透明/实线边框盒 + line-height:1，消除一切 1px 上下错位） */
+   - 严格沿用 1205 看板原版 3 套视觉风格：素白(her) / 蓝玻(sky) / 暗夜(night)
+   - 素白下全部边框保持纯粹中性灰细线，不出现突兀蓝边
+   - 规整圆角矩形按钮（统一 1px 边框盒 + line-height:1，零 1px 错位） */
 
 :host, .dsh-root {
   --r: 20px;
   --acc: #1b1d22;
   --acc-deep: #1b1d22;
   --acc-soft: rgba(27, 29, 34, .07);
-  --acc-tint: #f4f5f8;
-  --acc-line: rgba(27, 29, 34, .16);
-  --acc-glow: rgba(27, 29, 34, .18);
+  --acc-tint: #f4f5f7;
+  --acc-line: rgba(27, 29, 34, .13);
+  --acc-glow: rgba(27, 29, 34, .14);
   --on-ink: #ffffff;
 
-  /* 1205 看板语义辅助色 */
+  /* 1205 看板语义辅助色（仅用于状态点与极少数徽标，不染边框） */
   --blue: #1d61d1; --blue-tint: #e8f1fe;
   --ok: #1f7a53; --ok-tint: #e4f2ea;
   --amber: #b45309; --amber-tint: #fef3c7;
@@ -46,100 +46,43 @@
   box-sizing: border-box;
 }
 
-/* 1. 素白（1205 看板原版素白 + 多语义辅助色） */
-.dsh-root[data-skin="paper"] {
+/* 1. 素白（1205 看板 her 原版，全中性灰细线，绝不发蓝） */
+.dsh-root[data-skin="her"] {
   --acc: #1b1d22; --acc-deep: #1b1d22;
-  --acc-soft: #e8f1fe; --acc-tint: #f4f6fa;
-  --acc-line: rgba(29, 97, 209, .24); --acc-glow: rgba(27, 29, 34, .16);
+  --acc-soft: rgba(27, 29, 34, .065); --acc-tint: #f4f5f7;
+  --acc-line: rgba(27, 29, 34, .13); --acc-glow: rgba(27, 29, 34, .14);
 }
 
-/* 2. 蓝玻（1205 看板 sky 蓝玻版） */
+/* 2. 蓝玻（1205 看板 sky 蓝玻原版） */
 .dsh-root[data-skin="sky"] {
   --acc: #1d61d1; --acc-deep: #154ca8;
-  --acc-soft: #e8f1fe; --acc-tint: #f2f7ff;
-  --acc-line: rgba(29, 97, 209, .28); --acc-glow: rgba(29, 97, 209, .24);
+  --acc-soft: rgba(29, 97, 209, .10); --acc-tint: #f2f7ff;
+  --acc-line: rgba(29, 97, 209, .22); --acc-glow: rgba(29, 97, 209, .20);
   --dawn:
     radial-gradient(55% 85% at 92% 4%, #ffffff 0%, rgba(255, 255, 255, 0) 68%),
     radial-gradient(50% 75% at 4% 0%, #c8dffd 0%, rgba(200, 223, 253, 0) 68%),
     linear-gradient(180deg, #e2effe 0%, #f4f7fc 100%);
   --glass: #f4f7fc; --bg2: #e8effa; --bg3: #dde7f6;
   --fg: #172338; --fg2: #44536b; --fg3: #6c7c96;
+  --line: rgba(23, 35, 56, .085); --btn-border: rgba(23, 35, 56, .15); --edge: rgba(23, 35, 56, .14);
 }
 
-/* 3. 浅紫 */
-.dsh-root[data-skin="lavender"] {
-  --acc: #7c5cff; --acc-deep: #5e3ee0;
-  --acc-soft: #f0ecff; --acc-tint: #f9f7ff;
-  --acc-line: rgba(124, 92, 255, .28); --acc-glow: rgba(124, 92, 255, .26);
-  --dawn:
-    radial-gradient(55% 85% at 92% 4%, #ffffff 0%, rgba(255, 255, 255, 0) 68%),
-    radial-gradient(50% 75% at 4% 0%, #e5ddff 0%, rgba(229, 221, 255, 0) 68%),
-    linear-gradient(180deg, #f1edff 0%, #faf9ff 100%);
-  --glass: #faf9ff; --bg2: #f1effa; --bg3: #e7e4f5;
-}
-
-/* 4. 蜜桃 */
-.dsh-root[data-skin="peach"] {
-  --acc: #e26654; --acc-deep: #be4736;
-  --acc-soft: #ffefec; --acc-tint: #fff8f6;
-  --acc-line: rgba(226, 102, 84, .28); --acc-glow: rgba(226, 102, 84, .26);
-  --dawn:
-    radial-gradient(55% 85% at 92% 4%, #ffffff 0%, rgba(255, 255, 255, 0) 68%),
-    radial-gradient(50% 75% at 4% 0%, #fde0d8 0%, rgba(253, 224, 216, 0) 68%),
-    linear-gradient(180deg, #fdf0ec 0%, #fffaf8 100%);
-  --glass: #fffaf8; --bg2: #f6eeeb; --bg3: #ede1dc;
-  --fg: #2b1f1c; --fg2: #634d47; --fg3: #927972;
-}
-
-/* 5. 青瓷 */
-.dsh-root[data-skin="sage"] {
-  --acc: #1f7a53; --acc-deep: #155c3e;
-  --acc-soft: #e4f2ea; --acc-tint: #f3faf6;
-  --acc-line: rgba(31, 122, 83, .28); --acc-glow: rgba(31, 122, 83, .24);
-  --dawn:
-    radial-gradient(55% 85% at 92% 4%, #ffffff 0%, rgba(255, 255, 255, 0) 68%),
-    radial-gradient(50% 75% at 4% 0%, #d3ede0 0%, rgba(211, 237, 224, 0) 68%),
-    linear-gradient(180deg, #e8f5ee 0%, #f7fcf9 100%);
-  --glass: #f7fcf9; --bg2: #ebf3ee; --bg3: #dfebe4;
-  --fg: #16241f; --fg2: #445a52; --fg3: #718880;
-}
-
-/* ── 深色模式（1205 night 暗夜规范，置于所有皮肤之后全覆盖） ── */
-.dsh-root[data-skin][data-theme="dark"] {
+/* 3. 暗夜（1205 看板 night 暗夜原版） */
+.dsh-root[data-skin="night"] {
+  --acc: #eceef1; --acc-deep: #ffffff; --on-ink: #17191d;
+  --acc-soft: rgba(255, 255, 255, .10); --acc-tint: rgba(255, 255, 255, .04);
+  --acc-line: rgba(255, 255, 255, .16); --acc-glow: rgba(0, 0, 0, .35);
   --dawn: linear-gradient(180deg, #21242b 0%, #17191d 100%);
   --glass: #17191d;
   --card: linear-gradient(180deg, rgba(38, 41, 49, .94), rgba(30, 33, 40, .88));
   --card-solid: #1f2228;
-  --bg: #1f2228;
-  --bg2: #22252b;
-  --bg3: #2a2e36;
-  --bg4: rgba(255, 255, 255, .20);
-  --fg: #eceef1;
-  --fg2: #c3c6cd;
-  --fg3: #8e939e;
-  --line: rgba(255, 255, 255, .10);
-  --btn-border: rgba(255, 255, 255, .15);
-  --edge: rgba(255, 255, 255, .14);
+  --bg: #1f2228; --bg2: #22252b; --bg3: #2a2e36; --bg4: rgba(255, 255, 255, .20);
+  --fg: #eceef1; --fg2: #c3c6cd; --fg3: #8e939e;
+  --line: rgba(255, 255, 255, .10); --btn-border: rgba(255, 255, 255, .16); --edge: rgba(255, 255, 255, .14);
   --shade: 0, 0, 0;
   --blue: #60a5fa; --blue-tint: rgba(37, 99, 235, .22);
   --ok: #4ade80; --ok-tint: rgba(31, 122, 83, .26);
   --amber: #fbbf24; --amber-tint: rgba(180, 83, 9, .24);
-  --acc-tint: rgba(255, 255, 255, .04);
-}
-.dsh-root[data-skin="paper"][data-theme="dark"] {
-  --acc: #eceef1; --acc-deep: #ffffff; --on-ink: #17191d; --acc-soft: rgba(255, 255, 255, .12); --acc-line: rgba(255, 255, 255, .24);
-}
-.dsh-root[data-skin="sky"][data-theme="dark"] {
-  --acc: #539bf5; --acc-deep: #8cc2ff; --acc-soft: rgba(83, 155, 245, .20); --acc-line: rgba(83, 155, 245, .38);
-}
-.dsh-root[data-skin="lavender"][data-theme="dark"] {
-  --acc: #967dff; --acc-deep: #c0b0ff; --acc-soft: rgba(150, 125, 255, .20); --acc-line: rgba(150, 125, 255, .38);
-}
-.dsh-root[data-skin="peach"][data-theme="dark"] {
-  --acc: #ff8573; --acc-deep: #ffb0a4; --acc-soft: rgba(255, 133, 115, .20); --acc-line: rgba(255, 133, 115, .38);
-}
-.dsh-root[data-skin="sage"][data-theme="dark"] {
-  --acc: #36b385; --acc-deep: #78d9b4; --acc-soft: rgba(54, 179, 133, .20); --acc-line: rgba(54, 179, 133, .38);
 }
 
 .dsh-root *, .dsh-root *::before, .dsh-root *::after { box-sizing: border-box; }
@@ -276,7 +219,7 @@
   font: inherit; font-size: 12px; outline: none;
 }
 .dsh-search::placeholder { color: var(--fg3); }
-.dsh-search:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-tint); }
+.dsh-search:focus { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
 
 /* Scroll Area */
 .dsh-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 16px; display: flex; flex-direction: column; gap: 8px; }
