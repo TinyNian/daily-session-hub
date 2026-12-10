@@ -101,6 +101,14 @@ async function listEnrichedSessions(payload = {}) {
   return { ok: true, sessions: rawList };
 }
 
+async function getSessionDetail({ conversation_id }) {
+  if (!conversation_id) return { ok: false, error: '缺少会话 ID' };
+  const res = await callConversationService('GetConversation', { conversationId: String(conversation_id) });
+  if (!res.ok) return res;
+  const conv = res.data?.conversation || res.data || { id: String(conversation_id) };
+  return callCore('POST', '/api/sessions/detail', null, { conversation: conv });
+}
+
 async function renameConversation({ conversation_id, title }) {
   if (!conversation_id || !title) return { ok: false, error: '缺少会话 ID 或标题' };
   const res = await callConversationService('UpdateConversation', {
@@ -181,6 +189,8 @@ async function handleRpc(action, payload = {}) {
     }
     case 'sessions_list':
       return listEnrichedSessions(payload);
+    case 'session_detail':
+      return getSessionDetail(payload);
     case 'session_rename':
       return renameConversation(payload);
     case 'session_pin':

@@ -23,7 +23,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/2026工作间"
         ),
         "focus_dir": "00_专注区",
-        "plugin_label": "思维行囊",
+        "plugin_label": "任务总管",
         "session_tab_label": "任务管理",
     },
     "server": {
@@ -422,13 +422,13 @@ def _guess_project(text: str) -> str:
     return ""
 
 
-def inspect_transcript(conversation_id: str) -> dict[str, str]:
-    """Extract origin user prompt and latest user turn from local Antigravity transcript."""
+def _extract_user_turns(conversation_id: str) -> list[dict[str, str]]:
+    """Read user turns (text + HH:MM time) from local Antigravity transcript.jsonl."""
     brain_root = Path.home() / ".gemini/antigravity/brain"
     tpath = brain_root / conversation_id / ".system_generated/logs/transcript.jsonl"
     if not tpath.exists():
-        return {}
-    user_msgs: list[str] = []
+        return []
+    turns: list[dict[str, str]] = []
     try:
         with tpath.open("r", encoding="utf-8", errors="ignore") as f:
             for line in f:
@@ -454,17 +454,36 @@ def inspect_transcript(conversation_id: str) -> dict[str, str]:
                 elif isinstance(content, dict):
                     content = str(content.get("text") or "")
                 text = str(content).strip()
-                if text and not text.startswith("[AGENT_INBOX_UNREAD]"):
-                    user_msgs.append(text)
+                if not text or text.startswith("[AGENT_INBOX_UNREAD]"):
+                    continue
+                # Parse optional timestamp
+                raw_ts = obj.get("timestamp") or obj.get("ts") or obj.get("created_at") or ""
+                hhmm = ""
+                if isinstance(raw_ts, (int, float)) and raw_ts > 0:
+                    sec = raw_ts / 1000 if raw_ts > 1e12 else raw_ts
+                    hhmm = datetime.fromtimestamp(sec, BEIJING_TZ).strftime("%H:%M")
+                elif isinstance(raw_ts, str) and raw_ts:
+                    try:
+                        dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(BEIJING_TZ)
+                        hhmm = dt.strftime("%H:%M")
+                    except Exception:
+                        hhmm = ""
+                turns.append({"text": text, "time": hhmm})
     except OSError:
+        return []
+    return turns
+
+
+def inspect_transcript(conversation_id: str) -> dict[str, str]:
+    """Extract origin user prompt and latest user turn from local Antigravity transcript."""
+    turns = _extract_user_turns(conversation_id)
+    if not turns:
         return {}
-    if not user_msgs:
-        return {}
-    origin = _clean_snippet(user_msgs[0], 42)
-    latest = _clean_snippet(user_msgs[-1], 42)
-    combined = f"{user_msgs[0]} {user_msgs[-1]}"
+    origin = _clean_snippet(turns[0]["text"], 46)
+    latest = _clean_snippet(turns[-1]["text"], 46)
+    combined = f"{turns[0]['text']} {turns[-1]['text']}"
     proj = _guess_project(combined)
-    suggested = _clean_snippet(user_msgs[-1], 16).rstrip("…")
+    suggested = _clean_snippet(turns[-1]["text"], 16).rstrip("…")
     if proj and proj not in suggested and len(suggested) <= 12:
         suggested = f"{proj}：{suggested}"
     return {
@@ -472,8 +491,66 @@ def inspect_transcript(conversation_id: str) -> dict[str, str]:
         "current_direction": latest,
         "project_label": proj,
         "suggested_title": suggested[:18],
-        "turn_count": str(len(user_msgs)),
+        "turn_count": str(len(turns)),
     }
+
+
+def build_session_detail(conv: dict[str, Any]) -> dict[str, Any]:
+    """Build exact-title detail payload with concise overview and timeline outline."""
+    enriched_list = enrich_sessions([conv])
+    base = enriched_list[0] if enriched_list else {
+        "id": str(conv.get("id") or ""),
+        "title": "未命名会话",
+        "summary": "",
+        "run_state": "RUN_STATE_IDLE",
+        "create_time": "",
+        "update_time": "",
+        "pinned": False,
+        "project_label": "",
+        "origin_topic": "",
+        "current_direction": "",
+        "suggested_title": "",
+        "drifted": False,
+        "turn_count": 0,
+    }
+    cid = base["id"]
+    turns = _extract_user_turns(cid)
+    n = len(turns)
+
+    # Build concise timeline (up to 6 key nodes: 起手 -> 推进 -> 当前走向)
+    timeline: list[dict[str, str]] = []
+    if n == 1:
+        timeline.append({"stage": "起手", "time": turns[0]["time"], "text": _clean_snippet(turns[0]["text"], 72)})
+    elif n == 2:
+        timeline.append({"stage": "起手", "time": turns[0]["time"], "text": _clean_snippet(turns[0]["text"], 72)})
+        timeline.append({"stage": "当前走向", "time": turns[1]["time"], "text": _clean_snippet(turns[1]["text"], 72)})
+    elif 3 <= n <= 6:
+        for idx, t in enumerate(turns):
+            stage = "起手" if idx == 0 else ("当前走向" if idx == n - 1 else "推进")
+            timeline.append({"stage": stage, "time": t["time"], "text": _clean_snippet(t["text"], 72)})
+    elif n > 6:
+        # Pick 0, 3 evenly spaced middle turns, n-2, n-1
+        indices = sorted({0, n // 4, n // 2, (3 * n) // 4, n - 2, n - 1})
+        for idx in indices:
+            t = turns[idx]
+            stage = "起手" if idx == 0 else ("当前走向" if idx == n - 1 else "推进")
+            timeline.append({"stage": stage, "time": t["time"], "text": _clean_snippet(t["text"], 72)})
+
+    # Concise overview paragraph
+    origin_s = base.get("origin_topic") or base.get("summary") or "暂无初始记录"
+    latest_s = base.get("current_direction") or origin_s
+    if n == 0:
+        overview = base.get("summary") or "该会话暂无本地对话日志，可直接点击右上角进入窗口查看。"
+    elif n == 1:
+        overview = f"本会话共 1 轮，起手任务为「{origin_s}」。"
+    else:
+        proj_prefix = f"归属「{base['project_label']}」，" if base.get("project_label") else ""
+        overview = f"{proj_prefix}共推进 {n} 轮。最初从「{origin_s}」切入，目前话题已推进到「{latest_s}」。"
+
+    base["exact_title"] = base["title"]
+    base["overview"] = overview
+    base["timeline"] = timeline
+    return base
 
 
 def upsert_session_meta(conversation_id: str, patch: dict[str, Any]) -> dict[str, Any]:

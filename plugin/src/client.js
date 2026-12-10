@@ -19,7 +19,7 @@
   const NAV_STYLE_ID = 'daily-session-hub-nav-style';
   const NAV_TEST_ID = 'sidebar-nav-item-daily-session-hub';
   const HOST_ID = 'daily-session-hub-popover-host';
-  const NAV_ICON = '<svg class="dsh-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
+  const NAV_ICON = '<svg class="dsh-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="M13 9h4"/><path d="M13 13h4"/></svg>';
 
   let disposed = false;
   let reqSeq = 1;
@@ -76,13 +76,18 @@
       const v = b.getAttribute(attr);
       return v === 'dark' || v === 'light' ? v : (isHostDark() ? 'dark' : 'light');
     };
+    const customAcc = (() => {
+      try { return getComputedStyle(b).getPropertyValue('--mochi-accent').trim(); } catch { return ''; }
+    })();
     if (b.hasAttribute('data-mochi')) {
-      return { look: 'mochi', pal: b.getAttribute('data-mochi-variant') || 'lavender', theme: mode('data-mochi-theme') };
+      const pal = b.getAttribute('data-mochi-variant') || 'cloud';
+      const known = pal === 'peach' || pal === 'sesame' || pal === 'cloud';
+      return { look: 'mochi', pal: known ? pal : 'cloud', theme: mode('data-mochi-theme'), accent: known ? '' : customAcc };
     }
     if (b.hasAttribute('data-hos')) {
-      return { look: 'harness', pal: 'cloud', theme: mode('data-hos-theme') };
+      return { look: 'harness', pal: 'cloud', theme: mode('data-hos-theme'), accent: '' };
     }
-    return { look: 'mochi', pal: 'lavender', theme: isHostDark() ? 'dark' : 'light' };
+    return { look: 'mochi', pal: 'cloud', theme: isHostDark() ? 'dark' : 'light', accent: customAcc };
   }
 
   function syncSkin() {
@@ -168,8 +173,8 @@
     btn.type = 'button';
     btn.className = 'dsh-nav-item';
     btn.setAttribute('data-testid', NAV_TEST_ID);
-    btn.setAttribute('aria-label', '思维行囊');
-    btn.innerHTML = `${NAV_ICON}<span class="dsh-nav-label">思维行囊</span><span class="dsh-nav-badge" hidden></span>`;
+    btn.setAttribute('aria-label', '任务总管');
+    btn.innerHTML = `${NAV_ICON}<span class="dsh-nav-label">任务总管</span><span class="dsh-nav-badge" hidden></span>`;
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();

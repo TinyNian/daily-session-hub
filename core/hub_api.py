@@ -263,6 +263,15 @@ def make_handler(token: str, sandbox: bool = False):
                 self._send_json({"ok": True, "sessions": enriched})
                 return
 
+            if path == "/api/sessions/detail":
+                conv = body.get("conversation")
+                if not isinstance(conv, dict):
+                    self._send_json({"ok": False, "error": "缺少 conversation 对象"}, 400)
+                    return
+                detail = hub_store.build_session_detail(conv)
+                self._send_json({"ok": True, "detail": detail})
+                return
+
             if path == "/api/session-meta":
                 cid = str(body.get("conversation_id") or "").strip()
                 if not cid:

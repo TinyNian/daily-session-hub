@@ -1,4 +1,4 @@
-/* Daily Session Hub — Shared Core UI (Host Shadow DOM + Standalone Web UI) */
+/* 任务总管（Daily Session Hub）— Shared Core UI (Host Shadow DOM + Standalone Web UI) */
 (function (global) {
   'use strict';
 
@@ -13,11 +13,8 @@
   function relTime(tsOrIso) {
     if (!tsOrIso) return '';
     let ms = 0;
-    if (typeof tsOrIso === 'number') {
-      ms = tsOrIso > 1e12 ? tsOrIso : tsOrIso * 1000;
-    } else {
-      ms = Date.parse(String(tsOrIso));
-    }
+    if (typeof tsOrIso === 'number') ms = tsOrIso > 1e12 ? tsOrIso : tsOrIso * 1000;
+    else ms = Date.parse(String(tsOrIso));
     if (!ms || Number.isNaN(ms)) return '';
     const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
     if (diff < 60) return '刚刚';
@@ -33,11 +30,7 @@
     if (!ms || Number.isNaN(ms)) return false;
     const d = new Date(ms);
     const now = new Date();
-    return (
-      d.getFullYear() === now.getFullYear() &&
-      d.getMonth() === now.getMonth() &&
-      d.getDate() === now.getDate()
-    );
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   }
 
   function createSessionHubUI(opts) {
@@ -57,14 +50,18 @@
       notes: [],
       carryovers: [],
       counts: { active_notes: 0, pinned_notes: 0, today_notes: 0, open_carryovers: 0 },
-      sessionFilter: 'today', // today | all | running | pinned
+      sessionFilter: 'today', // today | all | running
+      hidePinned: true, // 默认屏蔽常驻置顶 session
       sessionQuery: '',
+      selectedSessionId: '',
+      selectedDetail: null,
+      detailLoading: false,
+      renamingInDetail: false,
+      renameDraft: '',
       noteFilter: 'active', // active | pinned | archived
       noteQuery: '',
-      renamingId: '',
-      renameDraft: '',
-      carryOpen: true,
-      skin: { look: 'mochi', pal: 'lavender', theme: 'light' },
+      carryOpen: false,
+      skin: { look: 'mochi', pal: 'cloud', theme: 'light', accent: '' },
     };
 
     const root = document.createElement('div');
@@ -87,15 +84,24 @@
 
     function applySkin() {
       root.setAttribute('data-look', state.skin.look || 'mochi');
-      root.setAttribute('data-pal', state.skin.pal || 'lavender');
+      root.setAttribute('data-pal', state.skin.pal || 'cloud');
       root.setAttribute('data-theme', state.skin.theme || 'light');
+      if (state.skin.accent) {
+        root.style.setProperty('--acc', state.skin.accent);
+        root.style.setProperty('--acc-2', state.skin.accent);
+        root.style.setProperty('--acc-deep', state.skin.accent);
+      } else {
+        root.style.removeProperty('--acc');
+        root.style.removeProperty('--acc-2');
+        root.style.removeProperty('--acc-deep');
+      }
     }
 
     async function refreshAll() {
       state.loading = true;
       render();
       const [sRes, nRes, cRes] = await Promise.all([
-        rpc('sessions_list', { pageSize: 60 }).catch(() => ({ ok: false })),
+        rpc('sessions_list', { pageSize: 80 }).catch(() => ({ ok: false })),
         rpc('notes_list', { status: 'all' }).catch(() => ({ ok: false })),
         rpc('carryovers_list', { include_done: true }).catch(() => ({ ok: false })),
       ]);
@@ -110,12 +116,27 @@
       render();
     }
 
+    async function openSessionDetail(convId) {
+      state.selectedSessionId = convId;
+      state.selectedDetail = state.sessions.find((s) => s.id === convId) || null;
+      state.detailLoading = true;
+      state.renamingInDetail = false;
+      render();
+      const res = await rpc('session_detail', { conversation_id: convId }).catch(() => ({ ok: false }));
+      if (state.selectedSessionId !== convId) return;
+      if (res && res.ok && res.detail) {
+        state.selectedDetail = res.detail;
+      }
+      state.detailLoading = false;
+      render();
+    }
+
     function filteredSessions() {
       const q = state.sessionQuery.trim().toLowerCase();
       return state.sessions.filter((s) => {
+        if (state.hidePinned && s.pinned) return false;
         if (state.sessionFilter === 'today' && !isTodayIso(s.update_time || s.create_time)) return false;
         if (state.sessionFilter === 'running' && s.run_state !== 'RUN_STATE_RUNNING') return false;
-        if (state.sessionFilter === 'pinned' && !s.pinned) return false;
         if (q) {
           const hay = `${s.title} ${s.project_label} ${s.current_direction} ${s.origin_topic}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -146,131 +167,187 @@
         return;
       }
       showToast('已创建新会话，正在跳转');
-      if (noteId) {
-        await rpc('note_update', { id: noteId, linked_conversation_id: res.conversation_id });
-      }
-      if (carryoverId) {
-        await rpc('carryover_update', { id: carryoverId, linked_conversation_id: res.conversation_id });
-      }
-      if (typeof onNavigate === 'function') {
-        onNavigate(res.conversation_id);
-      } else {
-        await refreshAll();
-      }
+      if (noteId) await rpc('note_update', { id: noteId, linked_conversation_id: res.conversation_id });
+      if (carryoverId) await rpc('carryover_update', { id: carryoverId, linked_conversation_id: res.conversation_id });
+      if (typeof onNavigate === 'function') onNavigate(res.conversation_id);
+      else await refreshAll();
+    }
+
+    function renderDetailColumn() {
+      const d = state.selectedDetail;
+      if (!d) return '';
+      const timeline = Array.isArray(d.timeline) ? d.timeline : [];
+      return `
+        <div class="dsh-detail-head">
+          <button type="button" class="dsh-btn xs ghost" data-action="detail-back">← 返回列表</button>
+          <div class="dsh-action-group">
+            <button type="button" class="dsh-btn xs" data-action="detail-rename-open">按走向改名</button>
+            <button type="button" class="dsh-btn xs primary" data-action="open-conv" data-id="${esc(d.id)}">直达对话</button>
+          </div>
+        </div>
+        <div class="dsh-detail-body">
+          <div>
+            <h3 class="dsh-exact-title">${esc(d.exact_title || d.title)}</h3>
+            <div class="dsh-detail-meta" style="margin-top:6px;">
+              ${d.run_state === 'RUN_STATE_RUNNING' ? '<span class="dsh-tag">运行中</span>' : ''}
+              ${d.pinned ? '<span class="dsh-tag neutral">已置顶</span>' : ''}
+              ${d.project_label ? `<span class="dsh-tag">${esc(d.project_label)}</span>` : ''}
+              ${d.turn_count ? `<span>共 ${d.turn_count} 轮</span>` : ''}
+              <span>更新于 ${esc(relTime(d.update_time || d.create_time))}</span>
+            </div>
+          </div>
+
+          ${state.renamingInDetail ? `
+            <div class="dsh-rename-bar">
+              <input class="dsh-search" type="text" value="${esc(state.renameDraft)}" data-input="rename-draft" placeholder="输入新标题…" />
+              <button type="button" class="dsh-btn xs primary" data-action="rename-save" data-id="${esc(d.id)}">确认改名</button>
+              <button type="button" class="dsh-btn xs ghost" data-action="rename-cancel">取消</button>
+            </div>
+          ` : ''}
+
+          <div class="dsh-overview-card">
+            <b>会话综述</b>
+            ${state.detailLoading ? '正在整理会话脉络…' : esc(d.overview || d.summary || '暂无综述')}
+          </div>
+
+          <div class="dsh-timeline">
+            <div class="dsh-timeline-title">时间线大纲</div>
+            ${state.detailLoading ? '<div class="dsh-carry-meta">正在读取本地对话记录…</div>' : (
+              timeline.length === 0
+                ? '<div class="dsh-carry-meta">暂无本地对话轮次记录，点击右上角「直达对话」查看原窗口。</div>'
+                : `<div class="dsh-tl-list">
+                    ${timeline.map((item, idx) => {
+                      const cls = idx === timeline.length - 1 ? ' now' : (idx === 0 ? ' start' : '');
+                      return `
+                        <div class="dsh-tl-item${cls}">
+                          <span class="dsh-tl-dot"></span>
+                          <div class="dsh-tl-meta">
+                            <span class="dsh-tl-stage">${esc(item.stage)}</span>
+                            ${item.time ? `<span>${esc(item.time)}</span>` : ''}
+                          </div>
+                          <div class="dsh-tl-text">${esc(item.text)}</div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>`
+            )}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLeftListColumn() {
+      const sessions = filteredSessions();
+      const openCarries = state.carryovers.filter((c) => !c.done);
+      const pinnedCount = state.sessions.filter((s) => s.pinned).length;
+      const visibleTodayCount = state.sessions.filter((s) => (!state.hidePinned || !s.pinned) && isTodayIso(s.update_time || s.create_time)).length;
+
+      return `
+        <div class="dsh-col-head">
+          <div class="dsh-col-title">
+            <span>任务管理</span>
+            <span class="dsh-pill-count">${visibleTodayCount}</span>
+          </div>
+          <div class="dsh-action-group">
+            <button type="button" class="dsh-btn xs" aria-pressed="${state.hidePinned ? 'true' : 'false'}" data-action="toggle-hide-pinned" title="隐藏常驻置顶会话">
+              ${state.hidePinned ? `已屏蔽置顶 (${pinnedCount})` : '显示置顶中'}
+            </button>
+            <button type="button" class="dsh-btn xs ghost" data-action="toggle-carry">
+              ${state.carryOpen ? '收起接续' : `遗留接续 (${openCarries.length})`}
+            </button>
+          </div>
+        </div>
+
+        <div class="dsh-toolbar">
+          <div class="dsh-tabs">
+            <button type="button" class="dsh-tab${state.sessionFilter === 'today' ? ' active' : ''}" data-session-filter="today">今日</button>
+            <button type="button" class="dsh-tab${state.sessionFilter === 'all' ? ' active' : ''}" data-session-filter="all">全部</button>
+            <button type="button" class="dsh-tab${state.sessionFilter === 'running' ? ' active' : ''}" data-session-filter="running">运行中</button>
+          </div>
+          <input class="dsh-search" type="search" placeholder="搜标题、项目或走向…" value="${esc(state.sessionQuery)}" data-input="session-search" />
+        </div>
+
+        <div class="dsh-scroll">
+          ${state.carryOpen ? `
+            <div class="dsh-carry-box">
+              <div class="dsh-carry-head">
+                <span>今日接续 · 遗留启动 (${openCarries.length})</span>
+                <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">从专注区同步</button>
+              </div>
+              ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">暂无待接续遗留项，可从 00_专注区同步或直接添加。</div>' : state.carryovers.slice(0, 6).map((c) => `
+                <div class="dsh-carry-item${c.done ? ' done' : ''}">
+                  <input type="checkbox" ${c.done ? 'checked' : ''} data-action="carry-toggle" data-id="${esc(c.id)}" />
+                  <div class="dsh-carry-text">
+                    <div>${esc(c.title)}</div>
+                    ${c.context ? `<div class="dsh-carry-meta">${esc(c.context)}</div>` : ''}
+                  </div>
+                  <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开新会话</button>
+                </div>
+              `).join('')}
+              <input class="dsh-search" type="text" placeholder="补一条待接续事项，回车添加…" data-input="carry-new" />
+            </div>
+          ` : ''}
+
+          ${sessions.length === 0 ? `
+            <div class="dsh-empty">当前筛选下没有未置顶会话。<br/>可切到「全部」、点右上角取消屏蔽置顶，或从右侧便签一键生成新会话。</div>
+          ` : sessions.map((s) => {
+            const origin = s.origin_topic || s.summary || '暂无初始记录';
+            const nowDir = s.current_direction || s.summary || origin;
+            return `
+              <article class="dsh-card clickable" data-action="open-detail" data-id="${esc(s.id)}">
+                <div class="dsh-session-top">
+                  <div class="dsh-session-title-row">
+                    <span class="dsh-dot${s.run_state === 'RUN_STATE_RUNNING' ? ' running' : ''}"></span>
+                    <span class="dsh-session-title">${esc(s.title)}</span>
+                    ${s.project_label ? `<span class="dsh-tag">${esc(s.project_label)}</span>` : ''}
+                  </div>
+                  <div class="dsh-action-group">
+                    <span class="dsh-time">${esc(relTime(s.update_time || s.create_time))}</span>
+                    <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">直达</button>
+                  </div>
+                </div>
+                <div class="dsh-two-lines">
+                  <div class="dsh-line-row">
+                    <span class="dsh-line-k">起点</span>
+                    <span class="dsh-line-v">${esc(origin)}</span>
+                  </div>
+                  <div class="dsh-line-row">
+                    <span class="dsh-line-k now">走向</span>
+                    <span class="dsh-line-v">${esc(nowDir)}</span>
+                  </div>
+                </div>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `;
     }
 
     function render() {
       applySkin();
-      const sessions = filteredSessions();
       const notes = filteredNotes();
-      const openCarries = state.carryovers.filter((c) => !c.done);
-      const todayCount = state.sessions.filter((s) => isTodayIso(s.update_time || s.create_time)).length;
       const activeNotesCount = state.notes.filter((n) => n.status === 'active').length;
 
       root.innerHTML = `
         <div class="dsh-backdrop${state.open ? ' open' : ''}" data-action="backdrop">
-          <div class="dsh-shell" role="dialog" aria-label="思维行囊">
+          <div class="dsh-shell" role="dialog" aria-label="任务总管">
             <header class="dsh-header">
               <div class="dsh-brand">
-                <span class="dsh-brand-icon">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-                </span>
-                <div>
-                  <h2 class="dsh-title">思维行囊</h2>
-                  <div class="dsh-sub">任务管理 · 临时便签与一键新会话</div>
-                </div>
+                <h2 class="dsh-title">任务总管</h2>
+                <span class="dsh-sub">会话脉络 · 便签行囊</span>
               </div>
               <div class="dsh-header-actions">
-                <button type="button" class="dsh-btn soft" data-action="digest-notes">日结沉淀今日便签</button>
+                <button type="button" class="dsh-btn soft" data-action="digest-notes">日结沉淀便签</button>
                 <button type="button" class="dsh-btn" data-action="refresh">${state.loading ? '刷新中…' : '刷新'}</button>
                 ${standalone ? '' : '<button type="button" class="dsh-btn ghost" data-action="close" title="关闭 (Esc)">✕</button>'}
               </div>
             </header>
 
             <div class="dsh-main">
-              <!-- 左主区：任务管理（Session 总管 + 今日接续） -->
               <section class="dsh-col dsh-col-left">
-                <div class="dsh-col-head">
-                  <div class="dsh-col-title">
-                    <span>任务管理</span>
-                    <span class="dsh-pill-count">今日 ${todayCount}</span>
-                  </div>
-                  <button type="button" class="dsh-btn xs ghost" data-action="toggle-carry">
-                    ${state.carryOpen ? '收起接续' : `展开接续 (${openCarries.length})`}
-                  </button>
-                </div>
-
-                <div class="dsh-toolbar">
-                  <div class="dsh-tabs">
-                    <button type="button" class="dsh-tab${state.sessionFilter === 'today' ? ' active' : ''}" data-session-filter="today">今日</button>
-                    <button type="button" class="dsh-tab${state.sessionFilter === 'all' ? ' active' : ''}" data-session-filter="all">全部</button>
-                    <button type="button" class="dsh-tab${state.sessionFilter === 'running' ? ' active' : ''}" data-session-filter="running">运行中</button>
-                    <button type="button" class="dsh-tab${state.sessionFilter === 'pinned' ? ' active' : ''}" data-session-filter="pinned">已置顶</button>
-                  </div>
-                  <input class="dsh-search" type="search" placeholder="搜会话标题、项目或走向…" value="${esc(state.sessionQuery)}" data-input="session-search" />
-                </div>
-
-                <div class="dsh-scroll">
-                  ${state.carryOpen ? `
-                    <div class="dsh-carry-box">
-                      <div class="dsh-carry-head">
-                        <span>今日接续 · 遗留启动 (${openCarries.length})</span>
-                        <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">从专注区同步</button>
-                      </div>
-                      ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">暂无待接续遗留项，可从 00_专注区同步或直接添加。</div>' : state.carryovers.slice(0, 6).map((c) => `
-                        <div class="dsh-carry-item${c.done ? ' done' : ''}">
-                          <input type="checkbox" ${c.done ? 'checked' : ''} data-action="carry-toggle" data-id="${esc(c.id)}" />
-                          <div class="dsh-carry-text">
-                            <div>${esc(c.title)}</div>
-                            ${c.context ? `<div class="dsh-carry-meta">${esc(c.context)}</div>` : ''}
-                          </div>
-                          ${c.linked_conversation_id ? `<button type="button" class="dsh-btn xs ghost" data-action="open-conv" data-id="${esc(c.linked_conversation_id)}">直达</button>` : ''}
-                          <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开新会话</button>
-                        </div>
-                      `).join('')}
-                      <div class="dsh-carry-add">
-                        <input class="dsh-search" type="text" placeholder="补一条待接续事项，回车添加…" data-input="carry-new" />
-                      </div>
-                    </div>
-                  ` : ''}
-
-                  ${sessions.length === 0 ? `
-                    <div class="dsh-empty">当前筛选下没有会话。<br/>可以切换到「全部」，或从右侧便签一键生成新会话。</div>
-                  ` : sessions.map((s) => `
-                    <article class="dsh-card">
-                      <div class="dsh-session-top" data-action="open-conv" data-id="${esc(s.id)}">
-                        <div class="dsh-session-title-row">
-                          <span class="dsh-dot${s.run_state === 'RUN_STATE_RUNNING' ? ' running' : ''}"></span>
-                          <span class="dsh-session-title">${esc(s.title)}</span>
-                          ${s.project_label ? `<span class="dsh-tag">${esc(s.project_label)}</span>` : ''}
-                          ${s.drifted ? '<span class="dsh-tag warn">话题已延展</span>' : ''}
-                        </div>
-                        <span class="dsh-time">${esc(relTime(s.update_time || s.create_time))}</span>
-                      </div>
-                      ${s.current_direction && s.current_direction !== s.title ? `
-                        <div class="dsh-session-dir" data-action="open-conv" data-id="${esc(s.id)}">走向：${esc(s.current_direction)}</div>
-                      ` : ''}
-                      ${state.renamingId === s.id ? `
-                        <div class="dsh-rename-bar">
-                          <input class="dsh-search" type="text" value="${esc(state.renameDraft)}" data-input="rename-draft" placeholder="输入新标题…" />
-                          <button type="button" class="dsh-btn xs primary" data-action="rename-save" data-id="${esc(s.id)}">确认改名</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="rename-cancel">取消</button>
-                        </div>
-                      ` : `
-                        <div class="dsh-card-actions">
-                          <div class="dsh-action-group">
-                            <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">直达对话</button>
-                            <button type="button" class="dsh-btn xs" data-action="rename-open" data-id="${esc(s.id)}">按走向改名</button>
-                          </div>
-                          <button type="button" class="dsh-btn xs ghost" data-action="session-pin" data-id="${esc(s.id)}">${s.pinned ? '取消置顶' : '置顶'}</button>
-                        </div>
-                      `}
-                    </article>
-                  `).join('')}
-                </div>
+                ${state.selectedSessionId ? renderDetailColumn() : renderLeftListColumn()}
               </section>
 
-              <!-- 右常驻栏：便签行囊（一同查看 + 一键生成新会话） -->
               <section class="dsh-col">
                 <div class="dsh-col-head">
                   <div class="dsh-col-title">
@@ -280,7 +357,7 @@
                 </div>
 
                 <div class="dsh-composer">
-                  <textarea placeholder="随手记一条想法、常用话术或待处理片段…（⌘+Enter 保存）" data-input="note-content"></textarea>
+                  <textarea placeholder="随手记一条想法、常用话术或临时片段…（⌘+Enter 保存）" data-input="note-content"></textarea>
                   <div class="dsh-composer-foot">
                     <input class="dsh-tag-input" type="text" placeholder="标签（可选）" data-input="note-tag" />
                     <div class="dsh-action-group">
@@ -301,7 +378,7 @@
 
                 <div class="dsh-scroll">
                   ${notes.length === 0 ? `
-                    <div class="dsh-empty">行囊里还是空的。<br/>在上方随手写一条，随时可一键生成新会话。</div>
+                    <div class="dsh-empty">行囊里还是空的。<br/>随手记一条，随时一键生成新会话。</div>
                   ` : notes.map((n) => `
                     <article class="dsh-card">
                       <div class="dsh-note-meta">
@@ -355,21 +432,50 @@
         const action = target.dataset.action;
         const id = target.dataset.id || '';
 
-        if (action === 'backdrop' && e.target === target && !standalone) {
-          close();
+        if (action === 'backdrop' && e.target === target && !standalone) { close(); return; }
+        if (action === 'close') { close(); return; }
+        if (action === 'refresh') { await refreshAll(); return; }
+        if (action === 'toggle-hide-pinned') { state.hidePinned = !state.hidePinned; render(); return; }
+        if (action === 'toggle-carry') { state.carryOpen = !state.carryOpen; render(); return; }
+        if (action === 'open-detail') {
+          if (id) await openSessionDetail(id);
           return;
         }
-        if (action === 'close') {
-          close();
-          return;
-        }
-        if (action === 'refresh') {
-          await refreshAll();
-          return;
-        }
-        if (action === 'toggle-carry') {
-          state.carryOpen = !state.carryOpen;
+        if (action === 'detail-back') {
+          state.selectedSessionId = '';
+          state.selectedDetail = null;
+          state.renamingInDetail = false;
           render();
+          return;
+        }
+        if (action === 'detail-rename-open') {
+          const d = state.selectedDetail;
+          state.renamingInDetail = true;
+          state.renameDraft = (d && (d.suggested_title || d.exact_title || d.title)) || '';
+          render();
+          const inp = root.querySelector('[data-input="rename-draft"]');
+          if (inp) { inp.focus(); inp.select(); }
+          return;
+        }
+        if (action === 'rename-cancel') { state.renamingInDetail = false; render(); return; }
+        if (action === 'rename-save') {
+          const inp = root.querySelector('[data-input="rename-draft"]');
+          const newTitle = (inp ? inp.value : state.renameDraft).trim();
+          if (!newTitle) return;
+          const res = await rpc('session_rename', { conversation_id: id, title: newTitle });
+          if (res?.ok) {
+            state.renamingInDetail = false;
+            showToast('已更新会话标题');
+            await refreshAll();
+            if (state.selectedSessionId === id) await openSessionDetail(id);
+          } else {
+            showToast(res?.error || '改名失败');
+          }
+          return;
+        }
+        if (action === 'open-conv') {
+          e.stopPropagation();
+          if (id && typeof onNavigate === 'function') onNavigate(id);
           return;
         }
         if (action === 'sync-carry') {
@@ -383,10 +489,7 @@
         }
         if (action === 'carry-toggle') {
           const item = state.carryovers.find((c) => c.id === id);
-          if (item) {
-            await rpc('carryover_update', { id, done: !item.done });
-            await refreshAll();
-          }
+          if (item) { await rpc('carryover_update', { id, done: !item.done }); await refreshAll(); }
           return;
         }
         if (action === 'carry-start') {
@@ -394,48 +497,6 @@
           if (item) {
             const prompt = `接续推进这项遗留任务：${item.title}${item.context ? `\n背景：${item.context}` : ''}\n请先核对相关文件与现状，给出下一步动作。`;
             await launchNewSession({ title: item.title.slice(0, 18), prompt, carryoverId: item.id });
-          }
-          return;
-        }
-        if (action === 'open-conv') {
-          if (id && typeof onNavigate === 'function') {
-            onNavigate(id);
-          }
-          return;
-        }
-        if (action === 'rename-open') {
-          const s = state.sessions.find((x) => x.id === id);
-          state.renamingId = id;
-          state.renameDraft = (s && (s.suggested_title || s.title)) || '';
-          render();
-          const inp = root.querySelector('[data-input="rename-draft"]');
-          if (inp) { inp.focus(); inp.select(); }
-          return;
-        }
-        if (action === 'rename-cancel') {
-          state.renamingId = '';
-          render();
-          return;
-        }
-        if (action === 'rename-save') {
-          const inp = root.querySelector('[data-input="rename-draft"]');
-          const newTitle = (inp ? inp.value : state.renameDraft).trim();
-          if (!newTitle) return;
-          const res = await rpc('session_rename', { conversation_id: id, title: newTitle });
-          if (res?.ok) {
-            state.renamingId = '';
-            showToast('已更新会话标题');
-            await refreshAll();
-          } else {
-            showToast(res?.error || '改名失败');
-          }
-          return;
-        }
-        if (action === 'session-pin') {
-          const s = state.sessions.find((x) => x.id === id);
-          if (s) {
-            const res = await rpc('session_pin', { conversation_id: id, pinned: !s.pinned });
-            if (res?.ok) await refreshAll();
           }
           return;
         }
@@ -451,10 +512,10 @@
             if (tagInp) tagInp.value = '';
             if (action === 'note-save-start') {
               const title = (tag ? `${tag}：` : '') + content.replace(/\s+/g, ' ').slice(0, 14);
-              const prompt = `从思维行囊带入一条临时便签，请你顺着它展开处理：\n\n${content}`;
+              const prompt = `从便签行囊带入一条临时便签，请你顺着它展开处理：\n\n${content}`;
               await launchNewSession({ title, prompt, noteId: res.note.id });
             } else {
-              showToast('已存进思维行囊');
+              showToast('已存进便签行囊');
               await refreshAll();
             }
           }
@@ -464,31 +525,23 @@
           const n = state.notes.find((x) => x.id === id);
           if (!n) return;
           const title = (n.tag ? `${n.tag}：` : '') + n.content.replace(/\s+/g, ' ').slice(0, 14);
-          const prompt = `从思维行囊带入以下便签内容，请围绕它帮我展开处理：\n\n${n.content}`;
+          const prompt = `从便签行囊带入以下便签内容，请围绕它帮我展开处理：\n\n${n.content}`;
           await launchNewSession({ title, prompt, noteId: n.id });
           return;
         }
         if (action === 'note-copy') {
           const n = state.notes.find((x) => x.id === id);
-          if (n && navigator.clipboard) {
-            navigator.clipboard.writeText(n.content).then(() => showToast('已复制便签内容')).catch(() => {});
-          }
+          if (n && navigator.clipboard) navigator.clipboard.writeText(n.content).then(() => showToast('已复制便签内容')).catch(() => {});
           return;
         }
         if (action === 'note-pin') {
           const n = state.notes.find((x) => x.id === id);
-          if (n) {
-            await rpc('note_update', { id, pinned: !n.pinned });
-            await refreshAll();
-          }
+          if (n) { await rpc('note_update', { id, pinned: !n.pinned }); await refreshAll(); }
           return;
         }
         if (action === 'note-archive') {
           const n = state.notes.find((x) => x.id === id);
-          if (n) {
-            await rpc('note_update', { id, status: n.status === 'archived' ? 'active' : 'archived' });
-            await refreshAll();
-          }
+          if (n) { await rpc('note_update', { id, status: n.status === 'archived' ? 'active' : 'archived' }); await refreshAll(); }
           return;
         }
         if (action === 'note-delete') {
@@ -499,13 +552,10 @@
         }
         if (action === 'digest-notes') {
           const active = state.notes.filter((n) => n.status === 'active');
-          if (!active.length) {
-            showToast('当前没有待沉淀的活跃便签');
-            return;
-          }
+          if (!active.length) { showToast('当前没有待沉淀的活跃便签'); return; }
           const listText = active.map((n, i) => `${i + 1}. ${n.tag ? `[${n.tag}] ` : ''}${n.content}`).join('\n');
-          const prompt = `请帮我把今天「思维行囊」里暂存的 ${active.length} 条便签做一次日结沉淀，按「方法论/规则候选」「项目行动项」「可归档灵感」三类整理清楚，等我确认后再决定写入哪里：\n\n${listText}`;
-          await launchNewSession({ title: '思维行囊日结沉淀', prompt });
+          const prompt = `请帮我把今天「便签行囊」里暂存的 ${active.length} 条便签做一次日结沉淀，按「方法论/规则候选」「项目行动项」「可归档灵感」三类整理清楚，等我确认后再决定写入哪里：\n\n${listText}`;
+          await launchNewSession({ title: '便签行囊日结沉淀', prompt });
           return;
         }
       };
@@ -556,7 +606,7 @@
             const btn = root.querySelector('[data-action="rename-save"]');
             if (btn) btn.click();
           } else if (e.key === 'Escape') {
-            state.renamingId = '';
+            state.renamingInDetail = false;
             render();
           }
         };
@@ -577,27 +627,13 @@
       if (onOpenChange) onOpenChange(false);
     }
 
-    function toggle() {
-      if (state.open) close();
-      else open();
-    }
-
-    function setSkin(skin) {
-      state.skin = Object.assign({}, state.skin, skin || {});
-      applySkin();
-    }
+    function toggle() { if (state.open) close(); else open(); }
+    function setSkin(skin) { state.skin = Object.assign({}, state.skin, skin || {}); applySkin(); }
 
     render();
     if (standalone) refreshAll();
 
-    return {
-      open,
-      close,
-      toggle,
-      isOpen: () => state.open,
-      setSkin,
-      refresh: refreshAll,
-    };
+    return { open, close, toggle, isOpen: () => state.open, setSkin, refresh: refreshAll };
   }
 
   global.createSessionHubUI = createSessionHubUI;

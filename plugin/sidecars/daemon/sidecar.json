@@ -5,7 +5,7 @@
     "main.mjs"
   ],
   "restart_policy": "always",
-  "display_name": "思维行囊",
+  "display_name": "任务总管",
   "description": "Left-sidebar badge and floating split popover for Antigravity session management and scratchpad notes.",
   "has_web_ui": false
 }

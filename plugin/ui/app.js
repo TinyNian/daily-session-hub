@@ -38,12 +38,16 @@
       case 'carryovers_refresh':
         return api('POST', '/api/carryovers/refresh', {});
       case 'sessions_list':
-        // In standalone mode (outside Antigravity host), return sandbox/empty sessions gracefully
         return api('POST', '/api/sessions/enrich', { conversations: window.__SANDBOX_SESSIONS__ || [] });
+      case 'session_detail': {
+        const list = window.__SANDBOX_SESSIONS__ || [];
+        const conv = list.find((c) => c.id === payload.conversation_id) || { id: payload.conversation_id };
+        return api('POST', '/api/sessions/detail', { conversation: conv });
+      }
       case 'session_rename':
       case 'session_pin':
       case 'start_conversation':
-        return { ok: false, error: '该操作需要在 Antigravity 客户端左侧栏「思维行囊」中使用' };
+        return { ok: false, error: '该操作需要在 Antigravity 客户端左侧栏「任务总管」中使用' };
       default:
         return { ok: false, error: `未知操作：${action}` };
     }
