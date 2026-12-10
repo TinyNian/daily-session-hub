@@ -72,22 +72,30 @@
 
   function hostSkin() {
     const b = document.body;
+    const h = document.documentElement;
     const mode = (attr) => {
       const v = b.getAttribute(attr);
       return v === 'dark' || v === 'light' ? v : (isHostDark() ? 'dark' : 'light');
     };
     const customAcc = (() => {
-      try { return getComputedStyle(b).getPropertyValue('--mochi-accent').trim(); } catch { return ''; }
+      try {
+        return (
+          getComputedStyle(h).getPropertyValue('--mochi-accent').trim() ||
+          getComputedStyle(b).getPropertyValue('--mochi-accent').trim() ||
+          ''
+        );
+      } catch {
+        return '';
+      }
     })();
     if (b.hasAttribute('data-mochi')) {
-      const pal = b.getAttribute('data-mochi-variant') || 'cloud';
-      const known = pal === 'peach' || pal === 'sesame' || pal === 'cloud';
-      return { look: 'mochi', pal: known ? pal : 'cloud', theme: mode('data-mochi-theme'), accent: known ? '' : customAcc };
+      const pal = b.getAttribute('data-mochi-variant') || 'lavender';
+      return { look: 'mochi', pal, theme: mode('data-mochi-theme'), accent: customAcc };
     }
     if (b.hasAttribute('data-hos')) {
       return { look: 'harness', pal: 'cloud', theme: mode('data-hos-theme'), accent: '' };
     }
-    return { look: 'mochi', pal: 'cloud', theme: isHostDark() ? 'dark' : 'light', accent: customAcc };
+    return { look: 'mochi', pal: 'lavender', theme: isHostDark() ? 'dark' : 'light', accent: customAcc };
   }
 
   function syncSkin() {
@@ -143,6 +151,7 @@
       mount,
       rpc,
       standalone: false,
+      getAnchorRect: () => (navBtn ? navBtn.getBoundingClientRect() : null),
       onNavigate: navigateConversation,
       onOpenChange: (isOpen) => {
         if (navBtn) navBtn.setAttribute('data-active', isOpen ? 'true' : 'false');
@@ -202,17 +211,26 @@
       ui.close();
     }
   }
+  function onOutsidePointerDown(e) {
+    if (!ui || !ui.isOpen()) return;
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+    if (navBtn && path.includes(navBtn)) return;
+    if (host && path.includes(host)) return;
+    ui.close();
+  }
   window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('pointerdown', onOutsidePointerDown, true);
 
   skinObserver = new MutationObserver(() => syncSkin());
   if (document.body) {
     skinObserver.observe(document.body, {
       attributes: true,
-      attributeFilter: ['data-mochi', 'data-mochi-variant', 'data-mochi-theme', 'data-hos', 'data-hos-theme', 'class'],
+      attributeFilter: ['data-mochi', 'data-mochi-variant', 'data-mochi-theme', 'data-hos', 'data-hos-theme', 'class', 'style'],
     });
   }
 
   mountNavEntry();
+  ensureUI();
   scanTimer = setInterval(mountNavEntry, 1500);
 
   window.__dailySessionHub = {
@@ -228,6 +246,7 @@
       clearInterval(scanTimer);
       if (skinObserver) skinObserver.disconnect();
       window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', onOutsidePointerDown, true);
       if (navBtn) navBtn.remove();
       if (host) host.remove();
     },

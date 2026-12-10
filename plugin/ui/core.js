@@ -1,6 +1,10 @@
-/* 任务总管（Daily Session Hub）— Shared Core UI (Host Shadow DOM + Standalone Web UI) */
+/* 任务总管（Daily Session Hub）— Shared Core UI
+   支持：左侧边栏吸附定位、顶栏拖动、边缘/右下角缩放、点外关闭、便签行囊 Pin 置顶迷你浮窗 */
 (function (global) {
   'use strict';
+
+  const GEOM_KEY = 'dsh-window-geom-v1';
+  const PIN_KEY = 'dsh-pin-widget-v1';
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -33,15 +37,36 @@
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   }
 
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? Object.assign({}, fallback, JSON.parse(raw)) : Object.assign({}, fallback);
+    } catch {
+      return Object.assign({}, fallback);
+    }
+  }
+
+  function saveJson(key, obj) {
+    try { localStorage.setItem(key, JSON.stringify(obj)); } catch {}
+  }
+
   function createSessionHubUI(opts) {
     const {
       mount,
       rpc,
       standalone = false,
+      getAnchorRect = null,
       onNavigate = null,
       onOpenChange = null,
       onCountsChange = null,
     } = opts;
+
+    const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620 });
+    const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
 
     const state = {
       open: standalone,
@@ -50,18 +75,20 @@
       notes: [],
       carryovers: [],
       counts: { active_notes: 0, pinned_notes: 0, today_notes: 0, open_carryovers: 0 },
-      sessionFilter: 'today', // today | all | running
-      hidePinned: true, // 默认屏蔽常驻置顶 session
+      sessionFilter: 'today',
+      hidePinned: true,
       sessionQuery: '',
       selectedSessionId: '',
       selectedDetail: null,
       detailLoading: false,
       renamingInDetail: false,
       renameDraft: '',
-      noteFilter: 'active', // active | pinned | archived
+      noteFilter: 'active',
       noteQuery: '',
       carryOpen: false,
-      skin: { look: 'mochi', pal: 'cloud', theme: 'light', accent: '' },
+      geom: savedGeom,
+      pinWidget: savedPin,
+      skin: { look: 'mochi', pal: 'lavender', theme: 'light', accent: '' },
     };
 
     const root = document.createElement('div');
@@ -84,17 +111,52 @@
 
     function applySkin() {
       root.setAttribute('data-look', state.skin.look || 'mochi');
-      root.setAttribute('data-pal', state.skin.pal || 'cloud');
+      root.setAttribute('data-pal', state.skin.pal || 'lavender');
       root.setAttribute('data-theme', state.skin.theme || 'light');
       if (state.skin.accent) {
         root.style.setProperty('--acc', state.skin.accent);
-        root.style.setProperty('--acc-2', state.skin.accent);
-        root.style.setProperty('--acc-deep', state.skin.accent);
       } else {
         root.style.removeProperty('--acc');
-        root.style.removeProperty('--acc-2');
-        root.style.removeProperty('--acc-deep');
       }
+    }
+
+    function computeDefaultDockGeom() {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const w = clamp(Number(state.geom.w) || 900, 680, vw - 24);
+      const h = clamp(Number(state.geom.h) || 610, 460, vh - 24);
+      let x = 248;
+      let y = 56;
+      if (typeof getAnchorRect === 'function') {
+        const rect = getAnchorRect();
+        if (rect && rect.right > 0) {
+          x = Math.round(rect.right + 12);
+          y = Math.round(Math.max(16, rect.top - 48));
+        }
+      }
+      x = clamp(x, 12, Math.max(12, vw - w - 12));
+      y = clamp(y, 12, Math.max(12, vh - h - 12));
+      return { x, y, w, h };
+    }
+
+    function resolveShellGeom() {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const def = computeDefaultDockGeom();
+      const w = clamp(Number(state.geom.w) || def.w, 680, vw - 24);
+      const h = clamp(Number(state.geom.h) || def.h, 460, vh - 24);
+      const x = state.geom.x == null ? def.x : clamp(Number(state.geom.x), 12, Math.max(12, vw - w - 12));
+      const y = state.geom.y == null ? def.y : clamp(Number(state.geom.y), 12, Math.max(12, vh - h - 12));
+      return { x, y, w, h };
+    }
+
+    function resolvePinPos() {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const w = 320;
+      const x = state.pinWidget.x == null ? Math.max(16, vw - w - 20) : clamp(Number(state.pinWidget.x), 12, Math.max(12, vw - w - 12));
+      const y = clamp(Number(state.pinWidget.y ?? 64), 12, Math.max(12, vh - 80));
+      return { x, y };
     }
 
     async function refreshAll() {
@@ -124,9 +186,7 @@
       render();
       const res = await rpc('session_detail', { conversation_id: convId }).catch(() => ({ ok: false }));
       if (state.selectedSessionId !== convId) return;
-      if (res && res.ok && res.detail) {
-        state.selectedDetail = res.detail;
-      }
+      if (res && res.ok && res.detail) state.selectedDetail = res.detail;
       state.detailLoading = false;
       render();
     }
@@ -196,7 +256,6 @@
               <span>更新于 ${esc(relTime(d.update_time || d.create_time))}</span>
             </div>
           </div>
-
           ${state.renamingInDetail ? `
             <div class="dsh-rename-bar">
               <input class="dsh-search" type="text" value="${esc(state.renameDraft)}" data-input="rename-draft" placeholder="输入新标题…" />
@@ -204,12 +263,10 @@
               <button type="button" class="dsh-btn xs ghost" data-action="rename-cancel">取消</button>
             </div>
           ` : ''}
-
           <div class="dsh-overview-card">
             <b>会话综述</b>
             ${state.detailLoading ? '正在整理会话脉络…' : esc(d.overview || d.summary || '暂无综述')}
           </div>
-
           <div class="dsh-timeline">
             <div class="dsh-timeline-title">时间线大纲</div>
             ${state.detailLoading ? '<div class="dsh-carry-meta">正在读取本地对话记录…</div>' : (
@@ -249,7 +306,7 @@
             <span class="dsh-pill-count">${visibleTodayCount}</span>
           </div>
           <div class="dsh-action-group">
-            <button type="button" class="dsh-btn xs" aria-pressed="${state.hidePinned ? 'true' : 'false'}" data-action="toggle-hide-pinned" title="隐藏常驻置顶会话">
+            <button type="button" class="dsh-btn xs" aria-pressed="${state.hidePinned ? 'true' : 'false'}" data-action="toggle-hide-pinned">
               ${state.hidePinned ? `已屏蔽置顶 (${pinnedCount})` : '显示置顶中'}
             </button>
             <button type="button" class="dsh-btn xs ghost" data-action="toggle-carry">
@@ -289,7 +346,7 @@
           ` : ''}
 
           ${sessions.length === 0 ? `
-            <div class="dsh-empty">当前筛选下没有未置顶会话。<br/>可切到「全部」、点右上角取消屏蔽置顶，或从右侧便签一键生成新会话。</div>
+            <div class="dsh-empty">当前筛选下没有未置顶会话。<br/>可切到「全部」或从右侧便签一键生成新会话。</div>
           ` : sessions.map((s) => {
             const origin = s.origin_topic || s.summary || '暂无初始记录';
             const nowDir = s.current_direction || s.summary || origin;
@@ -307,14 +364,8 @@
                   </div>
                 </div>
                 <div class="dsh-two-lines">
-                  <div class="dsh-line-row">
-                    <span class="dsh-line-k">起点</span>
-                    <span class="dsh-line-v">${esc(origin)}</span>
-                  </div>
-                  <div class="dsh-line-row">
-                    <span class="dsh-line-k now">走向</span>
-                    <span class="dsh-line-v">${esc(nowDir)}</span>
-                  </div>
+                  <div class="dsh-line-row"><span class="dsh-line-k">起点</span><span class="dsh-line-v">${esc(origin)}</span></div>
+                  <div class="dsh-line-row"><span class="dsh-line-k now">走向</span><span class="dsh-line-v">${esc(nowDir)}</span></div>
                 </div>
               </article>
             `;
@@ -323,131 +374,290 @@
       `;
     }
 
+    function renderPinWidget() {
+      if (standalone || !state.pinWidget.pinned) return '';
+      const pos = resolvePinPos();
+      const activeNotes = state.notes.filter((n) => n.status === 'active');
+      return `
+        <aside class="dsh-pin-widget${state.pinWidget.collapsed ? ' collapsed' : ''}" data-pin-widget style="left:${pos.x}px;top:${pos.y}px;">
+          <div class="dsh-pin-head" data-pin-drag>
+            <div class="dsh-pin-title">
+              <span class="dsh-brand-dot"></span>
+              <span>思维行囊</span>
+              <span class="dsh-pill-count">${activeNotes.length}</span>
+            </div>
+            <div class="dsh-action-group">
+              <button type="button" class="dsh-btn xs ghost" data-action="pin-collapse" title="${state.pinWidget.collapsed ? '展开' : '折叠'}">${state.pinWidget.collapsed ? '展开' : '收起'}</button>
+              <button type="button" class="dsh-btn xs ghost" data-action="pin-open-main" title="打开任务总管">总管</button>
+              <button type="button" class="dsh-btn xs ghost" data-action="toggle-pin-widget" title="取消钉在最前">✕</button>
+            </div>
+          </div>
+          ${state.pinWidget.collapsed ? '' : `
+            <div class="dsh-pin-body">
+              <div class="dsh-pin-input">
+                <textarea placeholder="随手记一条灵感…（⌘+Enter 存）" data-input="pin-note-content"></textarea>
+                <div class="dsh-composer-foot">
+                  <button type="button" class="dsh-btn xs" data-action="pin-note-save-start">存并新会话</button>
+                  <button type="button" class="dsh-btn xs primary" data-action="pin-note-save">存一条</button>
+                </div>
+              </div>
+              <div class="dsh-pin-list">
+                ${activeNotes.length === 0 ? '<div class="dsh-carry-meta" style="text-align:center;padding:10px 0;">暂无活跃便签</div>' : activeNotes.slice(0, 8).map((n) => `
+                  <div class="dsh-pin-card">
+                    <div class="dsh-pin-card-text">${esc(n.content)}</div>
+                    <div class="dsh-card-actions">
+                      <button type="button" class="dsh-btn xs soft" data-action="note-start" data-id="${esc(n.id)}">一键新会话</button>
+                      <div class="dsh-action-group">
+                        <button type="button" class="dsh-btn xs ghost" data-action="note-copy" data-id="${esc(n.id)}">复制</button>
+                        <button type="button" class="dsh-btn xs ghost" data-action="note-archive" data-id="${esc(n.id)}">归档</button>
+                      </div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `}
+        </aside>
+      `;
+    }
+
     function render() {
       applySkin();
       const notes = filteredNotes();
       const activeNotesCount = state.notes.filter((n) => n.status === 'active').length;
+      const g = resolveShellGeom();
 
       root.innerHTML = `
-        <div class="dsh-backdrop${state.open ? ' open' : ''}" data-action="backdrop">
-          <div class="dsh-shell" role="dialog" aria-label="任务总管">
-            <header class="dsh-header">
-              <div class="dsh-brand">
-                <h2 class="dsh-title">任务总管</h2>
-                <span class="dsh-sub">会话脉络 · 便签行囊</span>
-              </div>
-              <div class="dsh-header-actions">
-                <button type="button" class="dsh-btn soft" data-action="digest-notes">日结沉淀便签</button>
-                <button type="button" class="dsh-btn" data-action="refresh">${state.loading ? '刷新中…' : '刷新'}</button>
-                ${standalone ? '' : '<button type="button" class="dsh-btn ghost" data-action="close" title="关闭 (Esc)">✕</button>'}
-              </div>
-            </header>
-
-            <div class="dsh-main">
-              <section class="dsh-col dsh-col-left">
-                ${state.selectedSessionId ? renderDetailColumn() : renderLeftListColumn()}
-              </section>
-
-              <section class="dsh-col">
-                <div class="dsh-col-head">
-                  <div class="dsh-col-title">
-                    <span>便签行囊</span>
-                    <span class="dsh-pill-count">${activeNotesCount}</span>
-                  </div>
-                </div>
-
-                <div class="dsh-composer">
-                  <textarea placeholder="随手记一条想法、常用话术或临时片段…（⌘+Enter 保存）" data-input="note-content"></textarea>
-                  <div class="dsh-composer-foot">
-                    <input class="dsh-tag-input" type="text" placeholder="标签（可选）" data-input="note-tag" />
-                    <div class="dsh-action-group">
-                      <button type="button" class="dsh-btn xs" data-action="note-save-start">存并开新会话</button>
-                      <button type="button" class="dsh-btn xs primary" data-action="note-save">存进囊中</button>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="dsh-toolbar">
-                  <div class="dsh-tabs">
-                    <button type="button" class="dsh-tab${state.noteFilter === 'active' ? ' active' : ''}" data-note-filter="active">活跃</button>
-                    <button type="button" class="dsh-tab${state.noteFilter === 'pinned' ? ' active' : ''}" data-note-filter="pinned">置顶</button>
-                    <button type="button" class="dsh-tab${state.noteFilter === 'archived' ? ' active' : ''}" data-note-filter="archived">已归档</button>
-                  </div>
-                  <input class="dsh-search" type="search" placeholder="搜便签…" value="${esc(state.noteQuery)}" data-input="note-search" />
-                </div>
-
-                <div class="dsh-scroll">
-                  ${notes.length === 0 ? `
-                    <div class="dsh-empty">行囊里还是空的。<br/>随手记一条，随时一键生成新会话。</div>
-                  ` : notes.map((n) => `
-                    <article class="dsh-card">
-                      <div class="dsh-note-meta">
-                        <div class="dsh-action-group">
-                          ${n.pinned ? '<span class="dsh-tag">置顶</span>' : ''}
-                          ${n.tag ? `<span class="dsh-tag neutral">${esc(n.tag)}</span>` : ''}
-                        </div>
-                        <span class="dsh-time">${esc(relTime(n.updated_at || n.created_at))}</span>
-                      </div>
-                      <div class="dsh-note-body">${esc(n.content)}</div>
-                      <div class="dsh-card-actions">
-                        <div class="dsh-action-group">
-                          <button type="button" class="dsh-btn xs primary" data-action="note-start" data-id="${esc(n.id)}">一键新会话</button>
-                          ${n.linked_conversation_id ? `<button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(n.linked_conversation_id)}">去会话</button>` : ''}
-                        </div>
-                        <div class="dsh-action-group">
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-copy" data-id="${esc(n.id)}">复制</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-pin" data-id="${esc(n.id)}">${n.pinned ? '取消置顶' : '置顶'}</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-archive" data-id="${esc(n.id)}">${n.status === 'archived' ? '恢复' : '归档'}</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-delete" data-id="${esc(n.id)}">删</button>
-                        </div>
-                      </div>
-                    </article>
-                  `).join('')}
-                </div>
-              </section>
+        <div class="dsh-shell" data-shell ${state.open ? '' : 'hidden'} style="left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px;" role="dialog" aria-label="任务总管">
+          <header class="dsh-header" data-drag title="按住拖动位置，双击恢复侧栏吸附">
+            <div class="dsh-brand">
+              <span class="dsh-brand-dot"></span>
+              <h2 class="dsh-title">任务总管</h2>
+              <span class="dsh-sub">会话脉络 · 便签行囊</span>
             </div>
+            <div class="dsh-header-actions">
+              <button type="button" class="dsh-btn soft" data-action="digest-notes">日结沉淀便签</button>
+              <button type="button" class="dsh-btn" data-action="refresh">${state.loading ? '刷新中…' : '刷新'}</button>
+              ${standalone ? '' : '<button type="button" class="dsh-btn ghost" data-action="close" title="关闭 (Esc)">✕</button>'}
+            </div>
+          </header>
+
+          <div class="dsh-main">
+            <section class="dsh-col dsh-col-left">
+              ${state.selectedSessionId ? renderDetailColumn() : renderLeftListColumn()}
+            </section>
+
+            <section class="dsh-col dsh-col-right">
+              <div class="dsh-col-head">
+                <div class="dsh-col-title">
+                  <span>思维行囊</span>
+                  <span class="dsh-pill-count">${activeNotesCount}</span>
+                </div>
+                ${standalone ? '' : `
+                  <button type="button" class="dsh-btn xs" aria-pressed="${state.pinWidget.pinned ? 'true' : 'false'}" data-action="toggle-pin-widget" title="钉为最前端浮动小卡片">
+                    ${state.pinWidget.pinned ? '已钉在最前' : 'Pin 到最前'}
+                  </button>
+                `}
+              </div>
+
+              <div class="dsh-composer">
+                <textarea placeholder="随手记一条灵感、常用话术或临时片段…（⌘+Enter 保存）" data-input="note-content"></textarea>
+                <div class="dsh-composer-foot">
+                  <input class="dsh-tag-input" type="text" placeholder="标签（可选）" data-input="note-tag" />
+                  <div class="dsh-action-group">
+                    <button type="button" class="dsh-btn xs" data-action="note-save-start">存并开新会话</button>
+                    <button type="button" class="dsh-btn xs primary" data-action="note-save">存进囊中</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dsh-toolbar">
+                <div class="dsh-tabs">
+                  <button type="button" class="dsh-tab${state.noteFilter === 'active' ? ' active' : ''}" data-note-filter="active">活跃</button>
+                  <button type="button" class="dsh-tab${state.noteFilter === 'pinned' ? ' active' : ''}" data-note-filter="pinned">置顶</button>
+                  <button type="button" class="dsh-tab${state.noteFilter === 'archived' ? ' active' : ''}" data-note-filter="archived">已归档</button>
+                </div>
+                <input class="dsh-search" type="search" placeholder="搜便签…" value="${esc(state.noteQuery)}" data-input="note-search" />
+              </div>
+
+              <div class="dsh-scroll">
+                ${notes.length === 0 ? `
+                  <div class="dsh-empty">行囊里还是空的。<br/>随手记一条，随时一键生成新会话。</div>
+                ` : notes.map((n) => `
+                  <article class="dsh-card">
+                    <div class="dsh-note-meta">
+                      <div class="dsh-action-group">
+                        ${n.pinned ? '<span class="dsh-tag">置顶</span>' : ''}
+                        ${n.tag ? `<span class="dsh-tag neutral">${esc(n.tag)}</span>` : ''}
+                      </div>
+                      <span class="dsh-time">${esc(relTime(n.updated_at || n.created_at))}</span>
+                    </div>
+                    <div class="dsh-note-body">${esc(n.content)}</div>
+                    <div class="dsh-card-actions">
+                      <div class="dsh-action-group">
+                        <button type="button" class="dsh-btn xs primary" data-action="note-start" data-id="${esc(n.id)}">一键新会话</button>
+                        ${n.linked_conversation_id ? `<button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(n.linked_conversation_id)}">去会话</button>` : ''}
+                      </div>
+                      <div class="dsh-action-group">
+                        <button type="button" class="dsh-btn xs ghost" data-action="note-copy" data-id="${esc(n.id)}">复制</button>
+                        <button type="button" class="dsh-btn xs ghost" data-action="note-pin" data-id="${esc(n.id)}">${n.pinned ? '取消置顶' : '置顶'}</button>
+                        <button type="button" class="dsh-btn xs ghost" data-action="note-archive" data-id="${esc(n.id)}">${n.status === 'archived' ? '恢复' : '归档'}</button>
+                        <button type="button" class="dsh-btn xs ghost" data-action="note-delete" data-id="${esc(n.id)}">删</button>
+                      </div>
+                    </div>
+                  </article>
+                `).join('')}
+              </div>
+            </section>
           </div>
+
+          <div class="dsh-rz dsh-rz-e" data-resize="e"></div>
+          <div class="dsh-rz dsh-rz-s" data-resize="s"></div>
+          <div class="dsh-rz dsh-rz-se" data-resize="se"></div>
         </div>
+
+        ${renderPinWidget()}
       `;
 
       bindEvents();
     }
 
+    function bindDragAndResize() {
+      if (standalone) return;
+      const shell = root.querySelector('[data-shell]');
+      const dragBar = root.querySelector('[data-drag]');
+      if (shell && dragBar) {
+        dragBar.ondblclick = (e) => {
+          if (e.target.closest('button')) return;
+          state.geom.x = null;
+          state.geom.y = null;
+          saveJson(GEOM_KEY, state.geom);
+          render();
+          showToast('已复位吸附到左侧栏');
+        };
+        dragBar.onpointerdown = (e) => {
+          if (e.button !== 0 || e.target.closest('button')) return;
+          const rect = shell.getBoundingClientRect();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const origL = rect.left;
+          const origT = rect.top;
+          shell.classList.add('dragging');
+          const onMove = (ev) => {
+            const nx = clamp(origL + (ev.clientX - startX), 8, Math.max(8, window.innerWidth - rect.width - 8));
+            const ny = clamp(origT + (ev.clientY - startY), 8, Math.max(8, window.innerHeight - 60));
+            shell.style.left = `${nx}px`;
+            shell.style.top = `${ny}px`;
+            state.geom.x = Math.round(nx);
+            state.geom.y = Math.round(ny);
+          };
+          const onUp = () => {
+            shell.classList.remove('dragging');
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            saveJson(GEOM_KEY, state.geom);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+      }
+
+      root.querySelectorAll('[data-resize]').forEach((handle) => {
+        handle.onpointerdown = (e) => {
+          if (e.button !== 0 || !shell) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const dir = handle.dataset.resize;
+          const rect = shell.getBoundingClientRect();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          shell.classList.add('resizing');
+          const onMove = (ev) => {
+            let nw = rect.width;
+            let nh = rect.height;
+            if (dir.includes('e')) nw = clamp(rect.width + (ev.clientX - startX), 680, window.innerWidth - rect.left - 12);
+            if (dir.includes('s')) nh = clamp(rect.height + (ev.clientY - startY), 460, window.innerHeight - rect.top - 12);
+            shell.style.width = `${Math.round(nw)}px`;
+            shell.style.height = `${Math.round(nh)}px`;
+            state.geom.w = Math.round(nw);
+            state.geom.h = Math.round(nh);
+            state.geom.x = Math.round(rect.left);
+            state.geom.y = Math.round(rect.top);
+          };
+          const onUp = () => {
+            shell.classList.remove('resizing');
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            saveJson(GEOM_KEY, state.geom);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+      });
+
+      const pinEl = root.querySelector('[data-pin-widget]');
+      const pinDrag = root.querySelector('[data-pin-drag]');
+      if (pinEl && pinDrag) {
+        pinDrag.onpointerdown = (e) => {
+          if (e.button !== 0 || e.target.closest('button')) return;
+          const rect = pinEl.getBoundingClientRect();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const origL = rect.left;
+          const origT = rect.top;
+          const onMove = (ev) => {
+            const nx = clamp(origL + (ev.clientX - startX), 8, Math.max(8, window.innerWidth - rect.width - 8));
+            const ny = clamp(origT + (ev.clientY - startY), 8, Math.max(8, window.innerHeight - 52));
+            pinEl.style.left = `${nx}px`;
+            pinEl.style.top = `${ny}px`;
+            state.pinWidget.x = Math.round(nx);
+            state.pinWidget.y = Math.round(ny);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            saveJson(PIN_KEY, state.pinWidget);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+      }
+    }
+
     function bindEvents() {
+      bindDragAndResize();
+
       root.onclick = async (e) => {
         const target = e.target.closest('[data-action], [data-session-filter], [data-note-filter]');
         if (!target) return;
 
-        if (target.dataset.sessionFilter) {
-          state.sessionFilter = target.dataset.sessionFilter;
-          render();
-          return;
-        }
-        if (target.dataset.noteFilter) {
-          state.noteFilter = target.dataset.noteFilter;
-          render();
-          return;
-        }
+        if (target.dataset.sessionFilter) { state.sessionFilter = target.dataset.sessionFilter; render(); return; }
+        if (target.dataset.noteFilter) { state.noteFilter = target.dataset.noteFilter; render(); return; }
 
         const action = target.dataset.action;
         const id = target.dataset.id || '';
 
-        if (action === 'backdrop' && e.target === target && !standalone) { close(); return; }
         if (action === 'close') { close(); return; }
         if (action === 'refresh') { await refreshAll(); return; }
         if (action === 'toggle-hide-pinned') { state.hidePinned = !state.hidePinned; render(); return; }
         if (action === 'toggle-carry') { state.carryOpen = !state.carryOpen; render(); return; }
-        if (action === 'open-detail') {
-          if (id) await openSessionDetail(id);
+        if (action === 'toggle-pin-widget') {
+          state.pinWidget.pinned = !state.pinWidget.pinned;
+          state.pinWidget.collapsed = false;
+          saveJson(PIN_KEY, state.pinWidget);
+          render();
+          showToast(state.pinWidget.pinned ? '已钉为最前端浮动便签卡' : '已取消浮动钉住');
           return;
         }
-        if (action === 'detail-back') {
-          state.selectedSessionId = '';
-          state.selectedDetail = null;
-          state.renamingInDetail = false;
+        if (action === 'pin-collapse') {
+          state.pinWidget.collapsed = !state.pinWidget.collapsed;
+          saveJson(PIN_KEY, state.pinWidget);
           render();
           return;
         }
+        if (action === 'pin-open-main') { open(); return; }
+        if (action === 'open-detail') { if (id) await openSessionDetail(id); return; }
+        if (action === 'detail-back') { state.selectedSessionId = ''; state.selectedDetail = null; state.renamingInDetail = false; render(); return; }
         if (action === 'detail-rename-open') {
           const d = state.selectedDetail;
           state.renamingInDetail = true;
@@ -468,9 +678,7 @@
             showToast('已更新会话标题');
             await refreshAll();
             if (state.selectedSessionId === id) await openSessionDetail(id);
-          } else {
-            showToast(res?.error || '改名失败');
-          }
+          } else showToast(res?.error || '改名失败');
           return;
         }
         if (action === 'open-conv') {
@@ -500,22 +708,23 @@
           }
           return;
         }
-        if (action === 'note-save' || action === 'note-save-start') {
-          const ta = root.querySelector('[data-input="note-content"]');
-          const tagInp = root.querySelector('[data-input="note-tag"]');
+        if (action === 'note-save' || action === 'note-save-start' || action === 'pin-note-save' || action === 'pin-note-save-start') {
+          const isPin = action.startsWith('pin-');
+          const ta = root.querySelector(isPin ? '[data-input="pin-note-content"]' : '[data-input="note-content"]');
+          const tagInp = isPin ? null : root.querySelector('[data-input="note-tag"]');
           const content = (ta?.value || '').trim();
           const tag = (tagInp?.value || '').trim();
           if (!content) { showToast('先写点内容再存'); return; }
-          const res = await rpc('note_add', { content, tag, pinned: false, source: 'ui' });
+          const res = await rpc('note_add', { content, tag, pinned: false, source: isPin ? 'pin-widget' : 'ui' });
           if (res?.ok && res.note) {
             if (ta) ta.value = '';
             if (tagInp) tagInp.value = '';
-            if (action === 'note-save-start') {
+            if (action.endsWith('-start')) {
               const title = (tag ? `${tag}：` : '') + content.replace(/\s+/g, ' ').slice(0, 14);
-              const prompt = `从便签行囊带入一条临时便签，请你顺着它展开处理：\n\n${content}`;
+              const prompt = `从思维行囊带入一条临时便签，请你顺着它展开处理：\n\n${content}`;
               await launchNewSession({ title, prompt, noteId: res.note.id });
             } else {
-              showToast('已存进便签行囊');
+              showToast('已存进思维行囊');
               await refreshAll();
             }
           }
@@ -525,7 +734,7 @@
           const n = state.notes.find((x) => x.id === id);
           if (!n) return;
           const title = (n.tag ? `${n.tag}：` : '') + n.content.replace(/\s+/g, ' ').slice(0, 14);
-          const prompt = `从便签行囊带入以下便签内容，请围绕它帮我展开处理：\n\n${n.content}`;
+          const prompt = `从思维行囊带入以下便签内容，请围绕它帮我展开处理：\n\n${n.content}`;
           await launchNewSession({ title, prompt, noteId: n.id });
           return;
         }
@@ -554,8 +763,8 @@
           const active = state.notes.filter((n) => n.status === 'active');
           if (!active.length) { showToast('当前没有待沉淀的活跃便签'); return; }
           const listText = active.map((n, i) => `${i + 1}. ${n.tag ? `[${n.tag}] ` : ''}${n.content}`).join('\n');
-          const prompt = `请帮我把今天「便签行囊」里暂存的 ${active.length} 条便签做一次日结沉淀，按「方法论/规则候选」「项目行动项」「可归档灵感」三类整理清楚，等我确认后再决定写入哪里：\n\n${listText}`;
-          await launchNewSession({ title: '便签行囊日结沉淀', prompt });
+          const prompt = `请帮我把今天「思维行囊」里暂存的 ${active.length} 条便签做一次日结沉淀，按「方法论/规则候选」「项目行动项」「可归档灵感」三类整理清楚，等我确认后再决定写入哪里：\n\n${listText}`;
+          await launchNewSession({ title: '思维行囊日结沉淀', prompt });
           return;
         }
       };
@@ -599,6 +808,16 @@
           }
         };
       }
+      const pinTa = root.querySelector('[data-input="pin-note-content"]');
+      if (pinTa) {
+        pinTa.onkeydown = (e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            e.preventDefault();
+            const btn = root.querySelector('[data-action="pin-note-save"]');
+            if (btn) btn.click();
+          }
+        };
+      }
       const renInp = root.querySelector('[data-input="rename-draft"]');
       if (renInp) {
         renInp.onkeydown = (e) => {
@@ -629,11 +848,15 @@
 
     function toggle() { if (state.open) close(); else open(); }
     function setSkin(skin) { state.skin = Object.assign({}, state.skin, skin || {}); applySkin(); }
+    function containsTarget(target) {
+      const shell = root.querySelector('[data-shell]');
+      return Boolean(shell && shell.contains(target));
+    }
 
     render();
-    if (standalone) refreshAll();
+    if (standalone || state.pinWidget.pinned) refreshAll();
 
-    return { open, close, toggle, isOpen: () => state.open, setSkin, refresh: refreshAll };
+    return { open, close, toggle, isOpen: () => state.open, setSkin, refresh: refreshAll, containsTarget };
   }
 
   global.createSessionHubUI = createSessionHubUI;
