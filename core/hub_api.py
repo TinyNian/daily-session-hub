@@ -321,6 +321,18 @@ def make_handler(token: str, sandbox: bool = False):
                 self._send_json({"ok": True, **res})
                 return
 
+            if path == "/api/sessions/handoff-pack":
+                convs = body.get("conversations")
+                if not isinstance(convs, list) or not convs:
+                    self._send_json({"ok": False, "error": "请至少选择一个会话"}, 400)
+                    return
+                res = hub_store.build_multi_handoff_prompt(
+                    conversations=convs,
+                    focus_note=str(body.get("focus_note") or ""),
+                )
+                self._send_json({"ok": True, **res})
+                return
+
             if path == "/api/session-meta":
                 cid = str(body.get("conversation_id") or "").strip()
                 if not cid:

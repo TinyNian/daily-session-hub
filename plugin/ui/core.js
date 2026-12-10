@@ -90,6 +90,11 @@
       renamingInDetail: false,
       renameDraft: '',
       autoRenamingId: '',
+      selectedIds: [],
+      handoffModalOpen: false,
+      handoffFocus: '',
+      handoffTitle: '',
+      handoffSubmitting: false,
       todayBrief: null,
       briefLoading: false,
       insightPeriod: '7d', // 3d | 7d | 30d | all
@@ -524,8 +529,46 @@
       `;
     }
 
+    function renderHandoffComposerColumn() {
+      const picked = state.sessions.filter((s) => state.selectedIds.includes(s.id));
+      return `
+        <div class="dsh-detail-head">
+          <button type="button" class="dsh-btn xs ghost" data-action="handoff-close">← 返回列表</button>
+          <span class="dsh-session-title">汇总 Handoff（已选 ${picked.length} 个会话）</span>
+          <button type="button" class="dsh-btn xs primary" data-action="handoff-submit" ${state.handoffSubmitting ? 'disabled' : ''}>${state.handoffSubmitting ? '生成中…' : '创建汇总新会话'}</button>
+        </div>
+        <div class="dsh-detail-body">
+          <article class="dsh-card">
+            <div class="dsh-session-top">
+              <span class="dsh-session-title">注意力引导（置顶给新会话）</span>
+              <span class="dsh-time">防止上下文稀释</span>
+            </div>
+            <textarea class="dsh-handoff-ta" data-input="handoff-focus" placeholder="写一段引导话给新会话，比如：\n「重点提取下面 3 个对话里关于 XX 的结论和未解决 Bug，忽略样式讨论，直接帮我列一份下一步执行清单。」（⌘+Enter 直接创建）">${esc(state.handoffFocus)}</textarea>
+            <input class="dsh-search" type="text" value="${esc(state.handoffTitle)}" data-input="handoff-title" placeholder="新会话标题（可选，留空自动按引导生成）" />
+          </article>
+
+          <article class="dsh-card">
+            <div class="dsh-session-top">
+              <span class="dsh-session-title">即将汇总的会话</span>
+              <span class="dsh-time">${picked.length} 个</span>
+            </div>
+            ${picked.map((s) => `
+              <div class="dsh-todo-row">
+                <div class="dsh-carry-text">
+                  <div>${esc(s.title)}</div>
+                  <div class="dsh-carry-meta">走向：${esc(s.current_direction || s.origin_topic || s.summary || '—')}</div>
+                </div>
+                <button type="button" class="dsh-btn xs ghost" data-action="session-toggle-select" data-id="${esc(s.id)}">移除</button>
+              </div>
+            `).join('')}
+          </article>
+        </div>
+      `;
+    }
+
     function renderLeftListColumn() {
       const sessions = filteredSessions();
+      const selCount = state.selectedIds.length;
       return `
         ${renderLeftNavBar()}
 
@@ -538,16 +581,28 @@
           <input class="dsh-search" type="search" placeholder="搜标题、项目或走向…" value="${esc(state.sessionQuery)}" data-input="session-search" />
         </div>
 
+        ${selCount > 0 ? `
+          <div class="dsh-select-bar">
+            <span class="dsh-time" style="color:var(--fg);font-weight:600;">已选 ${selCount} 个会话</span>
+            <div class="dsh-action-group">
+              <button type="button" class="dsh-btn xs ghost" data-action="session-clear-select">清空</button>
+              <button type="button" class="dsh-btn xs primary" data-action="handoff-open">汇总 Handoff</button>
+            </div>
+          </div>
+        ` : ''}
+
         <div class="dsh-scroll">
           ${sessions.length === 0 ? `
             <div class="dsh-empty">当前筛选下没有未置顶会话。<br/>可切到「全部」或从右侧便签一键生成新会话。</div>
           ` : sessions.map((s) => {
             const origin = s.origin_topic || s.summary || '暂无初始记录';
             const nowDir = s.current_direction || s.summary || origin;
+            const checked = state.selectedIds.includes(s.id);
             return `
-              <article class="dsh-card clickable" data-action="open-detail" data-id="${esc(s.id)}">
+              <article class="dsh-card clickable${checked ? ' selected' : ''}" data-action="open-detail" data-id="${esc(s.id)}">
                 <div class="dsh-session-top">
                   <div class="dsh-session-title-row">
+                    <input type="checkbox" class="dsh-chk" ${checked ? 'checked' : ''} data-action="session-toggle-select" data-id="${esc(s.id)}" title="勾选加入汇总 Handoff" />
                     <span class="dsh-dot${s.run_state === 'RUN_STATE_RUNNING' ? ' running' : ''}"></span>
                     <span class="dsh-session-title">${esc(s.title)}</span>
                     ${s.is_routine ? '<span class="dsh-tag neutral">早晚盘</span>' : ''}
@@ -658,11 +713,13 @@
 
           <div class="dsh-main">
             <section class="dsh-col dsh-col-left">
-              ${state.selectedSessionId
-                ? renderDetailColumn()
-                : (state.leftView === 'brief'
-                  ? renderBriefColumn()
-                  : (state.leftView === 'insights' ? renderInsightsColumn() : renderLeftListColumn()))}
+              ${state.handoffModalOpen
+                ? renderHandoffComposerColumn()
+                : (state.selectedSessionId
+                  ? renderDetailColumn()
+                  : (state.leftView === 'brief'
+                    ? renderBriefColumn()
+                    : (state.leftView === 'insights' ? renderInsightsColumn() : renderLeftListColumn())))}
             </section>
 
             <div class="dsh-splitter" data-splitter ${state.geom.rightCollapsed ? 'hidden' : ''} title="拖动调整左右分栏宽度"></div>
@@ -1072,6 +1129,68 @@
           } else showToast(res?.error || '改名失败');
           return;
         }
+        if (action === 'session-toggle-select') {
+          e.stopPropagation();
+          if (!id) return;
+          if (state.selectedIds.includes(id)) {
+            state.selectedIds = state.selectedIds.filter((x) => x !== id);
+            if (!state.selectedIds.length) state.handoffModalOpen = false;
+          } else {
+            state.selectedIds = state.selectedIds.concat([id]);
+          }
+          render();
+          return;
+        }
+        if (action === 'session-clear-select') {
+          state.selectedIds = [];
+          state.handoffModalOpen = false;
+          render();
+          return;
+        }
+        if (action === 'handoff-open') {
+          if (!state.selectedIds.length) return;
+          state.handoffModalOpen = true;
+          render();
+          const ta = root.querySelector('[data-input="handoff-focus"]');
+          if (ta) ta.focus();
+          return;
+        }
+        if (action === 'handoff-close') {
+          state.handoffModalOpen = false;
+          render();
+          return;
+        }
+        if (action === 'handoff-submit') {
+          if (!state.selectedIds.length || state.handoffSubmitting) return;
+          const ta = root.querySelector('[data-input="handoff-focus"]');
+          const ti = root.querySelector('[data-input="handoff-title"]');
+          const focusNote = (ta ? ta.value : state.handoffFocus).trim();
+          const customTitle = (ti ? ti.value : state.handoffTitle).trim();
+          state.handoffFocus = focusNote;
+          state.handoffTitle = customTitle;
+          state.handoffSubmitting = true;
+          render();
+          showToast(`正在汇总 ${state.selectedIds.length} 个会话并创建新对话…`);
+          const res = await rpc('sessions_handoff_create', {
+            conversation_ids: state.selectedIds,
+            focus_note: focusNote,
+            title: customTitle,
+          });
+          state.handoffSubmitting = false;
+          if (res?.ok && res.conversation_id) {
+            state.selectedIds = [];
+            state.handoffModalOpen = false;
+            state.handoffFocus = '';
+            state.handoffTitle = '';
+            showToast('汇总 Handoff 新会话已创建，正在跳转');
+            if (typeof onNavigate === 'function') onNavigate(res.conversation_id);
+            else await refreshAll();
+          } else {
+            showToast(res?.error || '创建汇总会话失败');
+            render();
+          }
+          return;
+        }
         if (action === 'open-conv') {
           e.stopPropagation();
           if (id && typeof onNavigate === 'function') onNavigate(id);
@@ -1300,6 +1419,19 @@
           }
         };
       }
+      const hfTa = root.querySelector('[data-input="handoff-focus"]');
+      if (hfTa) {
+        hfTa.oninput = (e) => { state.handoffFocus = e.target.value; };
+        hfTa.onkeydown = (e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            e.preventDefault();
+            const btn = root.querySelector('[data-action="handoff-submit"]');
+            if (btn) btn.click();
+          }
+        };
+      }
+      const hfTi = root.querySelector('[data-input="handoff-title"]');
+      if (hfTi) hfTi.oninput = (e) => { state.handoffTitle = e.target.value; };
       const renInp = root.querySelector('[data-input="rename-draft"]');
       if (renInp) {
         renInp.onkeydown = (e) => {

@@ -142,6 +142,29 @@ async function archiveConversation({ conversation_id, archived = true }) {
   return res.ok ? { ok: true } : res;
 }
 
+async function createMultiHandoffSession({ conversation_ids = [], focus_note = '', title = '' }) {
+  const ids = Array.isArray(conversation_ids) ? conversation_ids.filter(Boolean) : [];
+  if (!ids.length) return { ok: false, error: '请至少选择一个会话' };
+  const convs = [];
+  for (const cid of ids) {
+    const r = await callConversationService('GetConversation', { conversationId: String(cid) });
+    if (r.ok && r.data) {
+      convs.push(r.data.conversation || r.data);
+    } else {
+      convs.push({ id: String(cid) });
+    }
+  }
+  const packed = await callCore('POST', '/api/sessions/handoff-pack', null, {
+    conversations: convs,
+    focus_note: String(focus_note || ''),
+  });
+  if (!packed?.ok || !packed.prompt) {
+    return { ok: false, error: packed?.error || '生成汇总 Handoff 失败' };
+  }
+  const finalTitle = String(title || packed.suggested_title || '多会话汇总 Handoff').trim();
+  return createAntigravityConversation({ title: finalTitle, prompt: packed.prompt });
+}
+
 async function consolidateRoutineSessions({ conversation_ids = [] }) {
   const ids = Array.isArray(conversation_ids) ? conversation_ids.filter(Boolean) : [];
   let archivedCount = 0;
@@ -244,6 +267,8 @@ async function handleRpc(action, payload = {}) {
       return callCore('POST', '/api/insights/to-issue', null, payload);
     case 'inbox_todo_done':
       return callCore('POST', '/api/inbox-todos/done', null, payload);
+    case 'sessions_handoff_create':
+      return createMultiHandoffSession(payload);
     case 'notes_list': {
       const res = await callCore('GET', '/api/notes', { status: payload.status || 'all', q: payload.q || '' });
       if (res?.ok && res.counts) lastCounts = res.counts;

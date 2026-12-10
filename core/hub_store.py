@@ -656,6 +656,107 @@ def generate_chinese_title(conv: dict[str, Any]) -> dict[str, Any]:
     return {"title": title, "used_llm": used_llm}
 
 
+def _extract_last_assistant_reply(conversation_id: str, max_len: int = 240) -> str:
+    """Read the last assistant text message from local transcript.jsonl for handoff context."""
+    brain_root = Path.home() / ".gemini/antigravity/brain"
+    tpath = brain_root / conversation_id / ".system_generated/logs/transcript.jsonl"
+    if not tpath.exists():
+        return ""
+    last_reply = ""
+    try:
+        with tpath.open("r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                role = str(obj.get("role") or obj.get("type") or "").lower()
+                if role not in ("assistant", "model"):
+                    continue
+                content = obj.get("content") or obj.get("text") or obj.get("message") or ""
+                if isinstance(content, list):
+                    parts = []
+                    for item in content:
+                        if isinstance(item, dict) and item.get("text"):
+                            parts.append(str(item["text"]))
+                        elif isinstance(item, str):
+                            parts.append(item)
+                    content = " ".join(parts)
+                elif isinstance(content, dict):
+                    content = str(content.get("text") or "")
+                text = _clean_snippet(str(content), max_len)
+                if text:
+                    last_reply = text
+    except OSError:
+        return ""
+    return last_reply
+
+
+def build_multi_handoff_prompt(conversations: list[dict[str, Any]], focus_note: str = "") -> dict[str, Any]:
+    """Pack multiple conversations into one focused Handoff prompt with user attention steering on top."""
+    sections: list[str] = []
+    titles: list[str] = []
+
+    for idx, conv in enumerate(conversations, 1):
+        d = build_session_detail(conv)
+        cid = d["id"]
+        title = d.get("exact_title") or d.get("title") or f"会话 {idx}"
+        titles.append(title)
+        timeline = d.get("timeline") or []
+        last_ai = _extract_last_assistant_reply(cid, 220)
+
+        block = [f"### {idx}. {title}（ID: `{cid}`｜共 {d.get('turn_count', 0)} 轮）"]
+        if d.get("project_label"):
+            block.append(f"- 关联方向：{d['project_label']}")
+        if timeline:
+            block.append("- 关键脉络：")
+            for node in timeline:
+                t_str = f" ({node['time']})" if node.get("time") else ""
+                block.append(f"  - [{node['stage']}]{t_str} {node['text']}")
+        elif d.get("summary"):
+            block.append(f"- 摘要：{d['summary']}")
+        if last_ai:
+            block.append(f"- 最新进展/答复：{last_ai}")
+        sections.append("\n".join(block))
+
+    focus = (focus_note or "").strip()
+    header_lines = [
+        "# 多会话汇总 Handoff",
+        "",
+    ]
+    if focus:
+        header_lines.extend(
+            [
+                "## 本次注意力聚焦要求（最高优先级，请严格围绕以下要求筛选和整合下方材料）",
+                focus,
+                "",
+            ]
+        )
+    header_lines.extend(
+        [
+            f"以下汇总了 {len(conversations)} 个历史对话的核心脉络，请按上方聚焦方向提取真正相关的事实、结论和待办，忽略无关枝节，给出清晰的整合结果或下一步推进方案：",
+            "",
+            "\n\n".join(sections),
+        ]
+    )
+    if focus:
+        header_lines.extend(["", f"请再次紧扣本次目标开始处理：{focus}"])
+
+    default_title = (
+        _clean_snippet(focus, 16).rstrip("…")
+        if focus
+        else f"汇总：{titles[0][:10]}等{len(titles)}个会话"
+    )
+    return {
+        "prompt": "\n".join(header_lines),
+        "suggested_title": default_title,
+        "count": len(conversations),
+    }
+
+
 def upsert_session_meta(conversation_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     init_db()
     ts = now_ts()
