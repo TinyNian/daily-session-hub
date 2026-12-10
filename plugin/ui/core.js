@@ -90,6 +90,7 @@
       renamingInDetail: false,
       renameDraft: '',
       autoRenamingId: '',
+      openCardMenuId: '',
       selectMode: false,
       selectedIds: [],
       handoffModalOpen: false,
@@ -587,7 +588,7 @@
 
         ${state.selectMode ? `
           <div class="dsh-select-bar">
-            <span class="dsh-time" style="color:var(--fg);font-weight:600;">${selCount > 0 ? `已选 ${selCount} 个会话` : '点选要汇总的会话'}</span>
+            <span class="dsh-time" style="color:var(--fg);font-weight:600;">${selCount > 0 ? `已选 ${selCount} 个任务` : '点选要汇总的任务'}</span>
             <div class="dsh-action-group">
               <button type="button" class="dsh-btn xs ghost" data-action="session-clear-select">取消</button>
               <button type="button" class="dsh-btn xs primary" data-action="handoff-open" ${selCount === 0 ? 'disabled' : ''}>汇总 Handoff</button>
@@ -595,15 +596,16 @@
           </div>
         ` : ''}
 
-        <div class="dsh-scroll">
+        <div class="dsh-scroll" data-scroll-key="left">
           ${sessions.length === 0 ? `
-            <div class="dsh-empty">当前筛选下没有未置顶会话。<br/>可切到「全部」或从右侧便签一键生成新会话。</div>
+            <div class="dsh-empty">当前筛选下没有未置顶任务。<br/>可切到「全部」或从右侧思维行囊一键生成新任务。</div>
           ` : sessions.map((s) => {
             const origin = s.origin_topic || s.summary || '暂无初始记录';
             const nowDir = s.current_direction || s.summary || origin;
             const checked = state.selectedIds.includes(s.id);
+            const menuOpen = state.openCardMenuId === s.id;
             return `
-              <article class="dsh-card clickable${checked ? ' selected' : ''}" data-session-card="${esc(s.id)}" data-action="${state.selectMode ? 'session-toggle-select' : 'open-detail'}" data-id="${esc(s.id)}">
+              <article class="dsh-card clickable${checked ? ' selected' : ''}${menuOpen ? ' menu-open' : ''}" data-session-card="${esc(s.id)}" data-action="${state.selectMode ? 'session-toggle-select' : 'open-detail'}" data-id="${esc(s.id)}">
                 <div class="dsh-session-top">
                   <div class="dsh-session-title-row">
                     ${state.selectMode ? `<span class="dsh-circle-chk${checked ? ' on' : ''}" aria-hidden="true"><svg viewBox="0 0 12 12"><polyline points="2.2 6.2 4.8 8.8 9.8 3.2"/></svg></span>` : ''}
@@ -614,23 +616,29 @@
                   </div>
                   <div class="dsh-action-group">
                     <span class="dsh-time">${esc(relTime(s.update_time || s.create_time))}</span>
-                    ${state.selectMode ? '' : `<button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">直达</button>`}
+                    ${state.selectMode ? '' : `
+                      <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">直达</button>
+                      <div class="dsh-menu-wrap">
+                        <button type="button" class="dsh-btn xs ghost" data-action="card-menu-toggle" data-id="${esc(s.id)}" title="更多任务操作">⋯</button>
+                        ${menuOpen ? `
+                          <div class="dsh-card-menu">
+                            <button type="button" class="dsh-menu-opt" data-action="card-start-select" data-id="${esc(s.id)}"><span>多选此任务</span></button>
+                            <button type="button" class="dsh-menu-opt" data-action="card-summarize" data-id="${esc(s.id)}"><span>总结此任务</span></button>
+                            <button type="button" class="dsh-menu-opt" data-action="card-to-note" data-id="${esc(s.id)}"><span>存进思维行囊</span></button>
+                            <div class="dsh-card-menu-sep"></div>
+                            <button type="button" class="dsh-menu-opt" data-action="session-auto-rename" data-id="${esc(s.id)}"><span>${state.autoRenamingId === s.id ? '自动命名中…' : 'AI 中文命名'}</span></button>
+                            <button type="button" class="dsh-menu-opt" data-action="session-pin" data-id="${esc(s.id)}"><span>${s.pinned ? '取消置顶' : '置顶任务'}</span></button>
+                            <button type="button" class="dsh-menu-opt" data-action="session-archive" data-id="${esc(s.id)}"><span>归档任务</span></button>
+                          </div>
+                        ` : ''}
+                      </div>
+                    `}
                   </div>
                 </div>
                 <div class="dsh-two-lines">
                   <div class="dsh-line-row"><span class="dsh-line-k">起点</span><span class="dsh-line-v">${esc(origin)}</span></div>
                   <div class="dsh-line-row"><span class="dsh-line-k now">走向</span><span class="dsh-line-v">${esc(nowDir)}</span></div>
                 </div>
-                ${state.selectMode ? '' : `
-                  <div class="dsh-card-actions">
-                    <div class="dsh-action-group">
-                      <button type="button" class="dsh-btn xs soft" data-action="session-auto-rename" data-id="${esc(s.id)}" ${state.autoRenamingId === s.id ? 'disabled' : ''}>${state.autoRenamingId === s.id ? '命名中…' : '自动命名'}</button>
-                      <button type="button" class="dsh-btn xs ghost" data-action="session-pin" data-id="${esc(s.id)}">${s.pinned ? '取消置顶' : '置顶'}</button>
-                      <button type="button" class="dsh-btn xs ghost" data-action="session-archive" data-id="${esc(s.id)}">归档</button>
-                    </div>
-                    <span class="dsh-time">点看详情 · 长按多选</span>
-                  </div>
-                `}
               </article>
             `;
           }).join('')}
@@ -686,6 +694,11 @@
     }
 
     function render() {
+      // 重绘前记住左右栏滚动条位置，彻底消除长按/点按钮后跳回顶部
+      const savedScrolls = {};
+      root.querySelectorAll('[data-scroll-key]').forEach((el) => {
+        savedScrolls[el.dataset.scrollKey] = el.scrollTop;
+      });
       applySkin();
       const notes = filteredNotes();
       const activeNotesCount = state.notes.filter((n) => n.status === 'active').length;
@@ -773,7 +786,7 @@
                 <input class="dsh-search" type="search" placeholder="搜便签…" value="${esc(state.noteQuery)}" data-input="note-search" />
               </div>
 
-              <div class="dsh-scroll">
+              <div class="dsh-scroll" data-scroll-key="right">
                 ${notes.length === 0 ? `
                   <div class="dsh-empty">行囊里还是空的。<br/>随手记一条，随时一键生成新会话。</div>
                 ` : notes.map((n) => `
@@ -827,6 +840,11 @@
       `;
 
       bindEvents();
+      // 恢复滚动位置，锚定当前卡片
+      root.querySelectorAll('[data-scroll-key]').forEach((el) => {
+        const prev = savedScrolls[el.dataset.scrollKey];
+        if (typeof prev === 'number' && prev > 0) el.scrollTop = prev;
+      });
     }
 
     function bindDragAndResize() {
@@ -963,8 +981,9 @@
       root.onclick = async (e) => {
         const target = e.target.closest('[data-action], [data-skin-preset], [data-skin-mode], [data-left-view], [data-insight-period], [data-session-filter], [data-note-filter]');
         if (!target) {
-          if (state.settingsOpen && !e.target.closest('.dsh-menu-wrap')) {
+          if ((state.settingsOpen || state.openCardMenuId) && !e.target.closest('.dsh-menu-wrap')) {
             state.settingsOpen = false;
+            state.openCardMenuId = '';
             render();
           }
           return;
@@ -1135,6 +1154,50 @@
           } else showToast(res?.error || '改名失败');
           return;
         }
+        if (action === 'card-menu-toggle') {
+          e.stopPropagation();
+          state.openCardMenuId = state.openCardMenuId === id ? '' : id;
+          render();
+          return;
+        }
+        if (action === 'card-start-select') {
+          e.stopPropagation();
+          state.openCardMenuId = '';
+          state.selectMode = true;
+          if (id && !state.selectedIds.includes(id)) state.selectedIds = state.selectedIds.concat([id]);
+          render();
+          return;
+        }
+        if (action === 'card-to-note') {
+          e.stopPropagation();
+          state.openCardMenuId = '';
+          const s = state.sessions.find((x) => x.id === id);
+          if (!s) return;
+          const content = `【任务备忘】${s.title}\n最新走向：${s.current_direction || s.origin_topic || s.summary || '—'}`;
+          const res = await rpc('note_add', { content, tag: s.project_label || '任务', pinned: false, source: 'card-menu' });
+          if (res?.ok) {
+            showToast('已将任务摘要存进思维行囊');
+            await refreshAll();
+          }
+          return;
+        }
+        if (action === 'card-summarize') {
+          e.stopPropagation();
+          state.openCardMenuId = '';
+          const s = state.sessions.find((x) => x.id === id);
+          if (!s) return;
+          showToast('正在提取任务脉络并生成总结会话…');
+          const res = await rpc('sessions_handoff_create', {
+            conversation_ids: [id],
+            focus_note: '请帮我把这一个任务的完整过程做一次清晰总结：1）最终达成了什么结论/产出；2）踩了哪些坑；3）还留有哪些未完成的后续事项。',
+            title: `总结：${String(s.title || '').slice(0, 14)}`,
+          });
+          if (res?.ok && res.conversation_id) {
+            showToast('已生成总结会话，正在跳转');
+            if (typeof onNavigate === 'function') onNavigate(res.conversation_id);
+          } else showToast(res?.error || '生成总结失败');
+          return;
+        }
         if (action === 'toggle-select-mode') {
           state.selectMode = !state.selectMode;
           if (!state.selectMode) {
@@ -1215,6 +1278,7 @@
         }
         if (action === 'session-pin') {
           e.stopPropagation();
+          state.openCardMenuId = '';
           const s = state.sessions.find((x) => x.id === id);
           if (!s) return;
           const res = await rpc('session_pin', { conversation_id: id, pinned: !s.pinned });
@@ -1226,6 +1290,7 @@
         }
         if (action === 'session-archive') {
           e.stopPropagation();
+          state.openCardMenuId = '';
           const res = await rpc('session_archive', { conversation_id: id, archived: true });
           if (res?.ok) {
             if (state.selectedSessionId === id) {
@@ -1239,6 +1304,7 @@
         }
         if (action === 'session-auto-rename') {
           e.stopPropagation();
+          state.openCardMenuId = '';
           if (!id || state.autoRenamingId) return;
           state.autoRenamingId = id;
           render();

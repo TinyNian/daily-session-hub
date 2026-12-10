@@ -223,6 +223,20 @@
 .dsh-card.pressing {
   transform: scale(.985);
 }
+.dsh-card.menu-open {
+  position: relative;
+  z-index: 12;
+}
+.dsh-card-menu {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 30;
+  width: 176px; padding: 6px; border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line), 0 14px 32px -10px rgba(0, 0, 0, .22);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.dsh-card-menu-sep {
+  height: 1px; background: var(--line); margin: 4px 6px;
+}
 /* 极淡精致圆形勾选器（仅多选模式出现） */
 .dsh-circle-chk {
   width: 16px; height: 16px; border-radius: 50%; flex: none;
