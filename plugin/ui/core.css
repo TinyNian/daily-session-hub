@@ -218,16 +218,16 @@
   flex: none;
 }
 .dsh-card.selected {
-  background: #f2f4f7;
-  box-shadow: inset 0 0 0 1px rgba(27, 29, 34, .22);
+  background: #e3e7ee;
+  box-shadow: inset 0 0 0 1px rgba(27, 29, 34, .28);
 }
 .dsh-root[data-skin="sky"] .dsh-card.selected {
-  background: #edf4ff;
-  box-shadow: inset 0 0 0 1px rgba(29, 97, 209, .26);
+  background: #dce9fd;
+  box-shadow: inset 0 0 0 1px rgba(29, 97, 209, .34);
 }
 .dsh-root[data-skin="night"] .dsh-card.selected {
-  background: #272b35;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
+  background: #313644;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28);
 }
 .dsh-card.pressing {
   transform: scale(.985);
