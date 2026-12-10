@@ -1,0 +1,16 @@
+{
+  "name": "daily-session-hub",
+  "displayName": "思维行囊",
+  "version": "0.1.0",
+  "description": "本机运行的今日任务管理与便签行囊：左侧栏一键打开，左边管理今日对话会话（直达、按走向改名、遗留接续），右边随手记便签并一键生成新会话。",
+  "author": {
+    "name": "yiliqi78",
+    "url": "https://github.com/yiliqi78/daily-session-hub"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "把刚才这段想法存进思维行囊",
+    "看看我思维行囊里今天存了哪些便签",
+    "帮我把今天的便签做一次日结沉淀"
+  ]
+}
