@@ -674,7 +674,7 @@
                   <span class="dsh-pill-count">${activeNotesCount}</span>
                 </div>
                 <div class="dsh-action-group">
-                  <button type="button" class="dsh-btn xs soft" data-action="digest-notes">整理今日行动</button>
+                  <button type="button" class="dsh-btn xs soft" data-action="digest-notes">今日灵感整理</button>
                   ${standalone ? '' : `
                     <button type="button" class="dsh-btn xs" aria-pressed="${state.pinWidget.pinned ? 'true' : 'false'}" data-action="toggle-pin-widget" title="钉为最前端浮动小卡片">
                       ${state.pinWidget.pinned ? '已钉住' : 'Pin'}
@@ -1215,10 +1215,19 @@
         }
         if (action === 'digest-notes') {
           const active = state.notes.filter((n) => n.status === 'active');
-          if (!active.length) { showToast('当前没有待沉淀的活跃便签'); return; }
+          if (!active.length) { showToast('当前没有待整理的灵感碎片'); return; }
           const listText = active.map((n, i) => `${i + 1}. ${n.tag ? `[${n.tag}] ` : ''}${n.content}`).join('\n');
-          const prompt = `请帮我把今天「思维行囊」里暂存的 ${active.length} 条便签整理成今日行动清单，按「值得沉淀的规则/方法论」「今天要推进的行动项」「可直接归档的临时想法」三类列清，等我确认后再决定写入哪里：\n\n${listText}`;
-          await launchNewSession({ title: '整理今日行动', prompt });
+          const prompt = `以下是今天「思维行囊」里记录的 ${active.length} 条灵感碎片，已按今日时间尺度提交给你（Harness 主人格）做归纳梳理。\n\n请按「值得沉淀的规则或方法论」「可推进的项目想法」「备忘参考」三类帮我归纳清楚，并给出后续落位建议。注意：这些灵感碎片仍保留在思维行囊中，不要擅自归档或删除。\n\n${listText}`;
+          showToast('正在整理今日灵感并提交给你的 Harness 主人格…');
+          const res = await rpc('start_conversation', { title: '今日灵感整理', prompt });
+          if (!res || !res.ok || !res.conversation_id) {
+            showToast(res?.error || '提交失败，请稍后再试');
+            return;
+          }
+          showToast('今日灵感已整理并提交给你的 Harness 主人格，原灵感仍保留在行囊中');
+          if (typeof onNavigate === 'function') {
+            setTimeout(() => onNavigate(res.conversation_id), 900);
+          }
           return;
         }
       };
