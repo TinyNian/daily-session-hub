@@ -56,7 +56,7 @@ async function callCore(method, reqPath, query = null, body = null) {
         ...(method !== 'GET' ? { 'Content-Type': 'application/json' } : {}),
       },
       body: method !== 'GET' && body !== null ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(60000),
     });
     return await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   } catch (err) {

@@ -25,7 +25,6 @@
   let reqSeq = 1;
   let counts = boot.initialCounts || {};
   let navBtn = null;
-  let navBadge = null;
   let host = null;
   let ui = null;
   let scanTimer = null;
@@ -43,7 +42,7 @@
       const timer = setTimeout(() => {
         pendingRpc.delete(id);
         resolve({ ok: false, error: '请求超时' });
-      }, 30000);
+      }, 65000);
       pendingRpc.set(id, { resolve, timer });
       try {
         fn(JSON.stringify({ id, action, payload }));
@@ -112,17 +111,8 @@
       '.dsh-nav-item[data-active="true"]{background:var(--sidebar-muted,rgba(128,128,128,.18));color:var(--foreground,inherit);font-weight:500;}',
       '.dsh-nav-icon{width:16px;height:16px;flex:none;opacity:.85;}',
       '.dsh-nav-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-      '.dsh-nav-badge{margin-left:auto;min-width:17px;height:17px;padding:0 5px;border-radius:99px;background:#7C5CFF;color:#fff;font-size:11px;font-weight:600;line-height:17px;text-align:center;font-variant-numeric:tabular-nums;flex:none;}',
-      '.dsh-nav-badge[hidden]{display:none !important;}',
     ].join('');
     document.head.appendChild(style);
-  }
-
-  function updateNavBadge() {
-    if (!navBadge) return;
-    const n = Number(counts?.active_notes || 0);
-    navBadge.textContent = n > 99 ? '99+' : String(n);
-    navBadge.hidden = n <= 0;
   }
 
   function navigateConversation(convId) {
@@ -158,7 +148,6 @@
       },
       onCountsChange: (c) => {
         counts = c || counts;
-        updateNavBadge();
       },
     });
     syncSkin();
@@ -173,7 +162,6 @@
 
     const existing = document.querySelector(`[data-testid="${NAV_TEST_ID}"]`);
     if (existing && navContainer.contains(existing) && existing === navBtn) {
-      updateNavBadge();
       return;
     }
     if (existing) existing.remove();
@@ -183,7 +171,7 @@
     btn.className = 'dsh-nav-item';
     btn.setAttribute('data-testid', NAV_TEST_ID);
     btn.setAttribute('aria-label', '任务总管');
-    btn.innerHTML = `${NAV_ICON}<span class="dsh-nav-label">任务总管</span><span class="dsh-nav-badge" hidden></span>`;
+    btn.innerHTML = `${NAV_ICON}<span class="dsh-nav-label">任务总管</span>`;
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -201,9 +189,7 @@
     else navContainer.appendChild(btn);
 
     navBtn = btn;
-    navBadge = btn.querySelector('.dsh-nav-badge');
     navBtn.setAttribute('data-active', ui && ui.isOpen() ? 'true' : 'false');
-    updateNavBadge();
   }
 
   function onKeyDown(e) {
@@ -238,7 +224,6 @@
     _resolve: resolveRpc,
     onCounts: (c) => {
       counts = c || counts;
-      updateNavBadge();
     },
     open: () => { ensureUI(); ui && ui.open(); },
     stop: () => {

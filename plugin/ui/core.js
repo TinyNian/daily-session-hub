@@ -68,7 +68,8 @@
 
     const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620 });
     const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
-    const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'luckin-sky', mode: 'light' });
+    const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'host', mode: 'auto' });
+    if (savedSkinPref.preset === 'luckin-red') savedSkinPref.preset = 'host';
 
     const state = {
       open: standalone,
@@ -125,12 +126,17 @@
     }
 
     function applySkin() {
-      const preset = state.skinPref?.preset || 'luckin-sky';
-      const modePref = state.skinPref?.mode || 'light';
+      const preset = state.skinPref?.preset || 'host';
+      const modePref = state.skinPref?.mode || 'auto';
       const resolvedTheme = modePref === 'auto' ? (state.skin.theme || 'light') : modePref;
-      if (preset === 'luckin-sky' || preset === 'luckin-red') {
-        root.setAttribute('data-look', preset);
+      if (preset === 'luckin-sky') {
+        root.setAttribute('data-look', 'luckin-sky');
         root.setAttribute('data-pal', 'default');
+        root.setAttribute('data-theme', resolvedTheme);
+        root.style.removeProperty('--acc');
+      } else if (preset === 'mochi-cloud') {
+        root.setAttribute('data-look', 'mochi');
+        root.setAttribute('data-pal', 'cloud');
         root.setAttribute('data-theme', resolvedTheme);
         root.style.removeProperty('--acc');
       } else if (preset === 'mochi-peach') {
@@ -144,10 +150,10 @@
         root.setAttribute('data-theme', resolvedTheme);
         root.style.removeProperty('--acc');
       } else {
-        // host: 跟随宿主 Tiny Mochi 皮肤
+        // host: 严格跟随收件箱与当前客户端皮肤
         root.setAttribute('data-look', state.skin.look || 'mochi');
         root.setAttribute('data-pal', state.skin.pal || 'lavender');
-        root.setAttribute('data-theme', modePref === 'auto' ? (state.skin.theme || 'light') : resolvedTheme);
+        root.setAttribute('data-theme', resolvedTheme);
         if (state.skin.accent) root.style.setProperty('--acc', state.skin.accent);
         else root.style.removeProperty('--acc');
       }
@@ -388,8 +394,11 @@
 
           <div class="dsh-carry-box">
             <div class="dsh-carry-head">
-              <span>今日待接续与遗留启动 (${openCarries.length})</span>
-              <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">刷新同步</button>
+              <span>今日待接续事项 (${openCarries.length})</span>
+              <div class="dsh-action-group">
+                ${state.carryovers.length > 0 ? `<button type="button" class="dsh-btn xs ghost" data-action="carry-toggle-all">${openCarries.length > 0 ? '全部勾选完成' : '全部取消勾选'}</button>` : ''}
+                <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">刷新同步</button>
+              </div>
             </div>
             ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">暂无待接续事项，已自动扫描 00_专注区/每日交接 与 inbox-todos.md。</div>' : state.carryovers.slice(0, 8).map((c) => `
               <div class="dsh-carry-item${c.done ? ' done' : ''}">
@@ -619,16 +628,16 @@
                 <button type="button" class="dsh-btn" aria-pressed="${state.settingsOpen ? 'true' : 'false'}" data-action="toggle-settings">外观</button>
                 ${state.settingsOpen ? `
                   <div class="dsh-pop-menu">
-                    <div class="dsh-menu-label">主题风格</div>
+                    <div class="dsh-menu-label">主题风格（对齐收件箱）</div>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'host' ? ' on' : ''}" data-skin-preset="host"><span>跟随收件箱皮肤</span><span class="dsh-swatch" style="background:var(--acc)"></span></button>
                     <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'luckin-sky' ? ' on' : ''}" data-skin-preset="luckin-sky"><span>瑞幸 1205 · 蓝玻</span><span class="dsh-swatch" style="background:#1f74e0"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'luckin-red' ? ' on' : ''}" data-skin-preset="luckin-red"><span>瑞幸 1205 · 素白红</span><span class="dsh-swatch" style="background:#e2373a"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'host' ? ' on' : ''}" data-skin-preset="host"><span>跟随客户端（浅紫）</span><span class="dsh-swatch" style="background:#8b6eff"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'mochi-cloud' ? ' on' : ''}" data-skin-preset="mochi-cloud"><span>麻薯云蓝</span><span class="dsh-swatch" style="background:#318eff"></span></button>
                     <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'mochi-peach' ? ' on' : ''}" data-skin-preset="mochi-peach"><span>麻薯蜜桃</span><span class="dsh-swatch" style="background:#ff7e6b"></span></button>
                     <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'harness' ? ' on' : ''}" data-skin-preset="harness"><span>档案极简</span><span class="dsh-swatch" style="background:#18181b"></span></button>
                     <div class="dsh-menu-label">明暗模式</div>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'auto' ? ' on' : ''}" data-skin-mode="auto"><span>跟随客户端</span></button>
                     <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'light' ? ' on' : ''}" data-skin-mode="light"><span>明朗浅色</span></button>
                     <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'dark' ? ' on' : ''}" data-skin-mode="dark"><span>夜间深色</span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'auto' ? ' on' : ''}" data-skin-mode="auto"><span>跟随系统</span></button>
                   </div>
                 ` : ''}
               </div>
@@ -887,15 +896,29 @@
         if (action === 'collect-brief') {
           state.briefLoading = true;
           render();
-          showToast(target.dataset.mode === 'close' ? '正在采集晚盘数据…' : '正在采集早盘数据…');
-          const res = await rpc('today_collect', { mode: target.dataset.mode || 'open' });
+          const mode = target.dataset.mode || 'open';
+          showToast(mode === 'close' ? '正在采集晚盘数据（约 15 秒）…' : '正在采集早盘数据（约 15 秒）…');
+          const res = await rpc('today_collect', { mode });
           state.briefLoading = false;
           if (res?.ok) {
             state.todayBrief = res;
             if (Array.isArray(res.carryovers)) state.carryovers = res.carryovers;
-            showToast('已完成采集并刷新今日启动概览');
-          } else showToast(res?.error || '采集失败');
+            showToast(`采集完成，已刷新「${mode === 'close' ? '晚盘' : '早盘'}」概览`);
+          } else {
+            showToast(res?.collect?.stderr || res?.error || '采集失败，请检查日志');
+          }
           render();
+          return;
+        }
+        if (action === 'carry-toggle-all') {
+          const hasOpen = state.carryovers.some((c) => !c.done);
+          await Promise.all(
+            state.carryovers
+              .filter((c) => (hasOpen ? !c.done : c.done))
+              .map((c) => rpc('carryover_update', { id: c.id, done: hasOpen }))
+          );
+          showToast(hasOpen ? '已全部勾选完成' : '已全部取消勾选');
+          await refreshAll();
           return;
         }
         if (action === 'consolidate-routines') {

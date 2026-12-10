@@ -74,7 +74,7 @@
   --fg: #09090b; --fg2: #52525b; --fg3: #71717a;
 }
 
-/* ── 瑞幸 1205 · 素白蓝玻（默认明朗高对比） ── */
+/* ── 瑞幸 1205 · 素白蓝玻 ── */
 .dsh-root[data-look="luckin-sky"] {
   --r: 18px;
   --acc: #1f74e0; --acc-2: #4a95f5; --acc-deep: #1557b0;
@@ -86,36 +86,20 @@
   --line: rgba(27, 29, 34, .09); --edge: rgba(27, 29, 34, .12);
   --shade: 27, 29, 34; --blur: blur(22px) saturate(140%);
 }
-/* ── 瑞幸 1205 · 素白 Her 红（课件原版配色） ── */
-.dsh-root[data-look="luckin-red"] {
-  --r: 18px;
-  --acc: #e2373a; --acc-2: #f05658; --acc-deep: #c9282c;
-  --acc-soft: #fdeaea; --acc-tint: #fff6f6;
-  --acc-line: rgba(226, 55, 58, .22); --acc-glow: rgba(226, 55, 58, .18);
-  --glass: rgba(250, 250, 251, .97); --card: #ffffff; --hair: #ffffff;
-  --bg: #ffffff; --bg2: #eef0f3; --bg3: #e8eaee; --bg4: rgba(27, 29, 34, .18);
-  --fg: #1b1d22; --fg2: #4a4d55; --fg3: #71757e;
-  --line: rgba(27, 29, 34, .09); --edge: rgba(27, 29, 34, .12);
-  --shade: 27, 29, 34; --blur: blur(22px) saturate(140%);
-}
-.dsh-root[data-look="luckin-sky"][data-theme="dark"],
-.dsh-root[data-look="luckin-red"][data-theme="dark"] {
+.dsh-root[data-look="luckin-sky"][data-theme="dark"] {
   --glass: rgba(23, 25, 29, .96); --card: #1f2228; --hair: rgba(255, 255, 255, .08);
   --bg: #1f2228; --bg2: #272b33; --bg3: #2f343e;
   --fg: #f4f5f7; --fg2: #b9bec9; --fg3: #848a98;
   --line: rgba(255, 255, 255, .10); --edge: rgba(255, 255, 255, .14);
 }
-.dsh-root[data-look="luckin-sky"] .dsh-shell,
-.dsh-root[data-look="luckin-red"] .dsh-shell {
+.dsh-root[data-look="luckin-sky"] .dsh-shell {
   background: var(--glass);
   box-shadow: 0 0 0 1px var(--edge), 0 22px 52px -18px rgba(27, 29, 34, .22), 0 4px 12px rgba(27, 29, 34, .06);
 }
-.dsh-root[data-look="luckin-sky"] .dsh-col-right,
-.dsh-root[data-look="luckin-red"] .dsh-col-right {
+.dsh-root[data-look="luckin-sky"] .dsh-col-right {
   background: var(--bg2);
 }
-.dsh-root[data-look="luckin-sky"] .dsh-card,
-.dsh-root[data-look="luckin-red"] .dsh-card {
+.dsh-root[data-look="luckin-sky"] .dsh-card {
   box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(27, 29, 34, .04);
 }
 

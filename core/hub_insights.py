@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 from collections import Counter
@@ -185,11 +186,11 @@ def trigger_collector(mode: str = "open") -> dict[str, Any]:
     m = "close" if mode == "close" else "open"
     try:
         proc = subprocess.run(
-            ["python3", str(script), "--mode", m],
+            [sys.executable, str(script), "--mode", m],
             cwd=str(ws),
             capture_output=True,
             text=True,
-            timeout=45,
+            timeout=50,
         )
         return {
             "ok": proc.returncode == 0,
