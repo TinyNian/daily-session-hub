@@ -618,11 +618,11 @@
                   <div class="dsh-action-group">
                     <span class="dsh-time">${esc(relTime(s.update_time || s.create_time))}</span>
                     ${state.selectMode ? '' : `
-                      <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">直达</button>
                       <div class="dsh-menu-wrap">
                         <button type="button" class="dsh-btn xs ghost" data-action="card-menu-toggle" data-id="${esc(s.id)}" title="更多任务操作">⋯</button>
                         ${menuOpen ? `
                           <div class="dsh-card-menu">
+                            <button type="button" class="dsh-menu-opt" data-action="open-conv" data-id="${esc(s.id)}"><span>跳转对话</span></button>
                             <button type="button" class="dsh-menu-opt" data-action="card-start-select" data-id="${esc(s.id)}"><span>多选此任务</span></button>
                             <button type="button" class="dsh-menu-opt" data-action="card-summarize" data-id="${esc(s.id)}"><span>总结此任务</span></button>
                             <button type="button" class="dsh-menu-opt" data-action="card-to-note" data-id="${esc(s.id)}"><span>存进思维行囊</span></button>
