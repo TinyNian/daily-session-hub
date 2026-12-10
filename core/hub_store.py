@@ -392,8 +392,13 @@ def sync_carryovers_from_workspace() -> dict[str, Any]:
 
 
 def _clean_snippet(text: str, max_len: int = 44) -> str:
-    s = re.sub(r"\s+", " ", (text or "").strip())
-    s = re.sub(r"<[^>]+>", "", s).strip()
+    s = str(text or "")
+    s = re.sub(r"<ADDITIONAL_METADATA>[\s\S]*?</ADDITIONAL_METADATA>", "", s)
+    s = re.sub(r"<USER_SETTINGS_CHANGE>[\s\S]*?</USER_SETTINGS_CHANGE>", "", s)
+    s = re.sub(r"<SYSTEM_MESSAGE>[\s\S]*?</SYSTEM_MESSAGE>", "", s)
+    s = re.sub(r"The current local time is:[^\n]*", "", s)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
     if len(s) > max_len:
         return s[: max_len - 1].rstrip() + "…"
     return s
