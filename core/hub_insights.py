@@ -294,10 +294,10 @@ def sync_carryovers_deep() -> dict[str, Any]:
         )[:2]
         candidates.extend(latest_handovers)
 
-    for fname in ("inbox-todos.md", "_本周.md"):
-        fp = focus_dir / fname
-        if fp.exists():
-            candidates.append(fp)
+    # inbox-todos.md 由 Tiny Inbox API 实时直连，不再重复导入本地待办表
+    week_file = focus_dir / "_本周.md"
+    if week_file.exists():
+        candidates.append(week_file)
 
     existing_titles: set[str] = set()
     with hub_store.connect() as conn:
@@ -323,14 +323,15 @@ def sync_carryovers_deep() -> dict[str, Any]:
                 continue
             item = re.sub(r"\*\*([^*]+)\*\*", r"\1", m.group(1)).strip()
             item = re.sub(r"`([^`]+)`", r"\1", item)
-            if len(item) < 3 or item in existing_titles:
+            title = item[:120].strip()
+            if len(title) < 3 or title in existing_titles:
                 continue
             hub_store.add_carryover(
-                title=item[:120],
+                title=title,
                 context=f"来源：{fp.name}" + (f" · {section}" if section else ""),
                 source_file=fp.name,
             )
-            existing_titles.add(item)
+            existing_titles.add(title)
             imported += 1
             if imported >= 12:
                 break
