@@ -9,6 +9,7 @@ import re
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -98,15 +99,30 @@ def today_start_ts() -> int:
     return int(start.timestamp())
 
 
-def connect() -> sqlite3.Connection:
+_DB_READY_PATH: str = ""
+
+
+@contextmanager
+def connect():
     conn = sqlite3.connect(str(db_path()), timeout=10)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def init_db() -> None:
+    global _DB_READY_PATH
+    cur = str(db_path())
+    if _DB_READY_PATH == cur and Path(cur).exists():
+        return
     with connect() as conn:
         conn.executescript(
             """
@@ -144,6 +160,7 @@ def init_db() -> None:
             );
             """
         )
+    _DB_READY_PATH = cur
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
