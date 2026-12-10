@@ -6,6 +6,18 @@
   const GEOM_KEY = 'dsh-window-geom-v1';
   const PIN_KEY = 'dsh-pin-widget-v1';
   const SKIN_PREF_KEY = 'dsh-skin-pref-v1';
+  const TAG_COLORS_KEY = 'dsh-tag-colors-v1';
+
+  const TAG_PALETTE = [
+    { bg: '#e8f1fe', fg: '#1d61d1', dbg: 'rgba(37, 99, 235, .24)', dfg: '#7cb5ff' },
+    { bg: '#e4f2ea', fg: '#1f7a53', dbg: 'rgba(31, 122, 83, .26)', dfg: '#5ee3a0' },
+    { bg: '#fef3c7', fg: '#b45309', dbg: 'rgba(180, 83, 9, .26)', dfg: '#fbbf24' },
+    { bg: '#f0ecff', fg: '#6b4ce6', dbg: 'rgba(124, 92, 255, .24)', dfg: '#b8a3ff' },
+    { bg: '#ffede9', fg: '#c84b36', dbg: 'rgba(226, 102, 84, .24)', dfg: '#ff9d8d' },
+    { bg: '#e4f5f5', fg: '#0f766e', dbg: 'rgba(15, 118, 110, .26)', dfg: '#5eead4' },
+    { bg: '#fce7f3', fg: '#be185d', dbg: 'rgba(190, 24, 93, .24)', dfg: '#f9a8d4' },
+    { bg: '#e8eef5', fg: '#334155', dbg: 'rgba(100, 116, 139, .26)', dfg: '#cbd5e1' },
+  ];
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -67,8 +79,9 @@
       onCountsChange = null,
     } = opts;
 
-    const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620, rightW: 350, rightCollapsed: false });
+    const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 940, h: 620, rightW: 360, rightCollapsed: false });
     const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
+    const savedTagColors = loadJson(TAG_COLORS_KEY, {});
     const VALID_SKINS = new Set(['her', 'sky', 'night']);
     const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'her' });
     if (!VALID_SKINS.has(savedSkinPref.preset)) savedSkinPref.preset = 'her';
@@ -106,6 +119,9 @@
       pushedIdeas: {},
       noteFilter: 'active',
       noteQuery: '',
+      noteDraftTag: '',
+      tagDropOpen: false,
+      tagColors: savedTagColors,
       editingNoteId: '',
       editNoteDraft: '',
       editNoteTag: '',
@@ -133,6 +149,28 @@
       el.classList.add('show');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function getTagStyle(tag) {
+      const t = String(tag || '').trim();
+      if (!t) return '';
+      let idx = state.tagColors[t];
+      if (typeof idx !== 'number' || idx < 0 || idx >= TAG_PALETTE.length) {
+        idx = Math.floor(Math.random() * TAG_PALETTE.length);
+        state.tagColors[t] = idx;
+        saveJson(TAG_COLORS_KEY, state.tagColors);
+      }
+      const c = TAG_PALETTE[idx];
+      const dark = state.skinPref?.preset === 'night';
+      return `background:${dark ? c.dbg : c.bg};color:${dark ? c.dfg : c.fg};`;
+    }
+
+    function knownTags() {
+      const set = new Set(Object.keys(state.tagColors || {}));
+      for (const n of state.notes) {
+        if (n.tag && String(n.tag).trim()) set.add(String(n.tag).trim());
+      }
+      return Array.from(set).filter(Boolean).slice(0, 24);
     }
 
     function applySkin() {
@@ -670,8 +708,7 @@
               <div class="dsh-pin-input">
                 <textarea placeholder="随手记一条灵感…（⌘+Enter 存）" data-input="pin-note-content"></textarea>
                 <div class="dsh-composer-foot">
-                  <button type="button" class="dsh-btn xs" data-action="pin-note-save-start">存并新会话</button>
-                  <button type="button" class="dsh-btn xs primary" data-action="pin-note-save">存一条</button>
+                  <button type="button" class="dsh-btn xs primary" data-action="pin-note-save">存入</button>
                 </div>
               </div>
               <div class="dsh-pin-list">
@@ -750,7 +787,7 @@
               ${activeNotesCount ? `<span class="dsh-pill-count">${activeNotesCount}</span>` : ''}
             </button>
 
-            <section class="dsh-col dsh-col-right" data-right-col ${state.geom.rightCollapsed ? 'hidden' : ''} style="width:${clamp(Number(state.geom.rightW) || 350, 250, 560)}px;">
+            <section class="dsh-col dsh-col-right" data-right-col ${state.geom.rightCollapsed ? 'hidden' : ''} style="width:${clamp(Number(state.geom.rightW) || 360, 340, 560)}px;">
               <div class="dsh-col-head">
                 <div class="dsh-col-title">
                   <span>思维行囊</span>
@@ -768,13 +805,21 @@
               </div>
 
               <div class="dsh-composer">
-                <textarea placeholder="随手记一条灵感、常用话术或临时片段…（⌘+Enter 保存）" data-input="note-content"></textarea>
+                <textarea placeholder="随手记一条灵感、常用话术或临时片段…（⌘+Enter 存入）" data-input="note-content"></textarea>
                 <div class="dsh-composer-foot">
-                  <input class="dsh-tag-input" type="text" placeholder="标签（可选）" data-input="note-tag" />
-                  <div class="dsh-action-group">
-                    <button type="button" class="dsh-btn xs" data-action="note-save-start">存并开新会话</button>
-                    <button type="button" class="dsh-btn xs primary" data-action="note-save">存进囊中</button>
+                  <div class="dsh-tag-picker">
+                    <input class="dsh-tag-input" type="text" value="${esc(state.noteDraftTag)}" placeholder="选或新建标签" data-input="note-tag" />
+                    <button type="button" class="dsh-btn xs ghost" data-action="tag-drop-toggle" title="选择已有标签">▾</button>
+                    ${state.tagDropOpen ? `
+                      <div class="dsh-tag-drop">
+                        ${knownTags().length === 0 ? '<span class="dsh-carry-meta" style="padding:2px 4px;">暂无历史标签，直接输入即可新建</span>' : knownTags().map((tg) => `
+                          <button type="button" class="dsh-tag-pick-btn" style="${getTagStyle(tg)}" data-action="tag-pick" data-tag="${esc(tg)}">${esc(tg)}</button>
+                        `).join('')}
+                        ${state.noteDraftTag ? '<button type="button" class="dsh-tag-pick-btn" style="background:var(--bg2);color:var(--fg2);" data-action="tag-pick" data-tag="">清空</button>' : ''}
+                      </div>
+                    ` : ''}
                   </div>
+                  <button type="button" class="dsh-btn xs primary" data-action="note-save">存入</button>
                 </div>
               </div>
 
@@ -795,7 +840,7 @@
                     <div class="dsh-note-meta">
                       <div class="dsh-action-group">
                         ${n.pinned ? '<span class="dsh-tag">置顶</span>' : ''}
-                        ${n.tag ? `<span class="dsh-tag neutral">${esc(n.tag)}</span>` : ''}
+                        ${n.tag ? `<span class="dsh-tag" style="${getTagStyle(n.tag)}">${esc(n.tag)}</span>` : ''}
                       </div>
                       <span class="dsh-time">${esc(relTime(n.updated_at || n.created_at))}</span>
                     </div>
@@ -929,10 +974,10 @@
           e.preventDefault();
           const startX = e.clientX;
           const startW = rightCol.getBoundingClientRect().width;
-          const maxW = Math.max(280, Math.min(560, shell.getBoundingClientRect().width - 340));
+          const maxW = Math.max(340, Math.min(560, shell.getBoundingClientRect().width - 340));
           shell.classList.add('splitting');
           const onMove = (ev) => {
-            const nw = clamp(Math.round(startW - (ev.clientX - startX)), 250, maxW);
+            const nw = clamp(Math.round(startW - (ev.clientX - startX)), 340, maxW);
             rightCol.style.width = `${nw}px`;
             state.geom.rightW = nw;
           };
@@ -987,9 +1032,10 @@
         }
         const target = e.target.closest('[data-action], [data-skin-preset], [data-skin-mode], [data-left-view], [data-insight-period], [data-session-filter], [data-note-filter]');
         if (!target) {
-          if ((state.settingsOpen || state.openCardMenuId) && !e.target.closest('.dsh-menu-wrap')) {
+          if ((state.settingsOpen || state.openCardMenuId || state.tagDropOpen) && !e.target.closest('.dsh-menu-wrap, .dsh-tag-picker')) {
             state.settingsOpen = false;
             state.openCardMenuId = '';
+            state.tagDropOpen = false;
             render();
           }
           return;
@@ -1394,25 +1440,37 @@
           }
           return;
         }
-        if (action === 'note-save' || action === 'note-save-start' || action === 'pin-note-save' || action === 'pin-note-save-start') {
+        if (action === 'tag-drop-toggle') {
+          e.stopPropagation();
+          state.tagDropOpen = !state.tagDropOpen;
+          render();
+          return;
+        }
+        if (action === 'tag-pick') {
+          e.stopPropagation();
+          state.noteDraftTag = target.dataset.tag || '';
+          state.tagDropOpen = false;
+          render();
+          return;
+        }
+        if (action === 'note-save' || action === 'pin-note-save') {
           const isPin = action.startsWith('pin-');
           const ta = root.querySelector(isPin ? '[data-input="pin-note-content"]' : '[data-input="note-content"]');
           const tagInp = isPin ? null : root.querySelector('[data-input="note-tag"]');
           const content = (ta?.value || '').trim();
-          const tag = (tagInp?.value || '').trim();
-          if (!content) { showToast('先写点内容再存'); return; }
+          const tag = (tagInp ? tagInp.value : state.noteDraftTag || '').trim();
+          if (!content) { showToast('先写点内容再存入'); return; }
+          if (tag && typeof state.tagColors[tag] !== 'number') {
+            state.tagColors[tag] = Math.floor(Math.random() * TAG_PALETTE.length);
+            saveJson(TAG_COLORS_KEY, state.tagColors);
+          }
           const res = await rpc('note_add', { content, tag, pinned: false, source: isPin ? 'pin-widget' : 'ui' });
           if (res?.ok && res.note) {
             if (ta) ta.value = '';
-            if (tagInp) tagInp.value = '';
-            if (action.endsWith('-start')) {
-              const title = (tag ? `${tag}：` : '') + content.replace(/\s+/g, ' ').slice(0, 14);
-              const prompt = `从思维行囊带入一条临时便签，请你顺着它展开处理：\n\n${content}`;
-              await launchNewSession({ title, prompt, noteId: res.note.id });
-            } else {
-              showToast('已存进思维行囊');
-              await refreshAll();
-            }
+            state.noteDraftTag = '';
+            state.tagDropOpen = false;
+            showToast('已存入思维行囊');
+            await refreshAll();
           }
           return;
         }
@@ -1528,6 +1586,10 @@
             await refreshAll();
           }
         };
+      }
+      const noteTagInp = root.querySelector('[data-input="note-tag"]');
+      if (noteTagInp) {
+        noteTagInp.oninput = (e) => { state.noteDraftTag = e.target.value; };
       }
       const noteTa = root.querySelector('[data-input="note-content"]');
       if (noteTa) {
