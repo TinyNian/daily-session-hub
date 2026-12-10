@@ -142,6 +142,17 @@ async function archiveConversation({ conversation_id, archived = true }) {
   return res.ok ? { ok: true } : res;
 }
 
+async function consolidateRoutineSessions({ conversation_ids = [] }) {
+  const ids = Array.isArray(conversation_ids) ? conversation_ids.filter(Boolean) : [];
+  let archivedCount = 0;
+  for (const cid of ids) {
+    const res = await archiveConversation({ conversation_id: cid, archived: true });
+    if (res?.ok) archivedCount += 1;
+  }
+  const brief = await callCore('GET', '/api/today-brief');
+  return { ok: true, archived_count: archivedCount, brief };
+}
+
 async function autoRenameConversation({ conversation_id }) {
   if (!conversation_id) return { ok: false, error: '缺少会话 ID' };
   const getRes = await callConversationService('GetConversation', { conversationId: String(conversation_id) });
@@ -221,6 +232,16 @@ async function handleRpc(action, payload = {}) {
       return archiveConversation(payload);
     case 'session_auto_rename':
       return autoRenameConversation(payload);
+    case 'today_brief':
+      return callCore('GET', '/api/today-brief');
+    case 'today_collect':
+      return callCore('POST', '/api/today-brief/collect', null, { mode: payload.mode || 'open' });
+    case 'consolidate_routines':
+      return consolidateRoutineSessions(payload);
+    case 'insights_get':
+      return callCore('GET', '/api/insights', { period: payload.period || '7d', force: payload.force ? '1' : '0' });
+    case 'insight_to_issue':
+      return callCore('POST', '/api/insights/to-issue', null, payload);
     case 'notes_list': {
       const res = await callCore('GET', '/api/notes', { status: payload.status || 'all', q: payload.q || '' });
       if (res?.ok && res.counts) lastCounts = res.counts;

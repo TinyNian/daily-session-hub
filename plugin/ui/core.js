@@ -75,6 +75,7 @@
       notes: [],
       carryovers: [],
       counts: { active_notes: 0, pinned_notes: 0, today_notes: 0, open_carryovers: 0 },
+      leftView: 'sessions', // sessions | brief | insights
       sessionFilter: 'today',
       hidePinned: true,
       sessionQuery: '',
@@ -84,6 +85,12 @@
       renamingInDetail: false,
       renameDraft: '',
       autoRenamingId: '',
+      todayBrief: null,
+      briefLoading: false,
+      insightPeriod: '7d', // 3d | 7d | 30d | all
+      insights: null,
+      insightsLoading: false,
+      pushedIdeas: {},
       noteFilter: 'active',
       noteQuery: '',
       carryOpen: false,
@@ -163,19 +170,34 @@
     async function refreshAll() {
       state.loading = true;
       render();
-      const [sRes, nRes, cRes] = await Promise.all([
+      const [sRes, nRes, cRes, bRes] = await Promise.all([
         rpc('sessions_list', { pageSize: 80 }).catch(() => ({ ok: false })),
         rpc('notes_list', { status: 'all' }).catch(() => ({ ok: false })),
         rpc('carryovers_list', { include_done: true }).catch(() => ({ ok: false })),
+        rpc('today_brief', {}).catch(() => ({ ok: false })),
       ]);
       if (sRes && sRes.ok && Array.isArray(sRes.sessions)) state.sessions = sRes.sessions;
       if (nRes && nRes.ok && Array.isArray(nRes.notes)) state.notes = nRes.notes;
       if (cRes && cRes.ok && Array.isArray(cRes.carryovers)) state.carryovers = cRes.carryovers;
+      if (bRes && bRes.ok) {
+        state.todayBrief = bRes;
+        if (Array.isArray(bRes.carryovers)) state.carryovers = bRes.carryovers;
+      }
       if (nRes && nRes.counts) {
         state.counts = nRes.counts;
         if (onCountsChange) onCountsChange(state.counts);
       }
       state.loading = false;
+      render();
+    }
+
+    async function loadInsights(period = state.insightPeriod, force = false) {
+      state.insightPeriod = period;
+      state.insightsLoading = true;
+      render();
+      const res = await rpc('insights_get', { period, force }).catch(() => ({ ok: false }));
+      if (res && res.ok) state.insights = res;
+      state.insightsLoading = false;
       render();
     }
 
@@ -294,27 +316,167 @@
       `;
     }
 
+    function renderLeftNavBar() {
+      const routineCount = state.sessions.filter((s) => s.is_routine && !s.archived).length;
+      return `
+        <div class="dsh-nav-bar">
+          <div class="dsh-tabs">
+            <button type="button" class="dsh-tab${state.leftView === 'brief' ? ' active' : ''}" data-left-view="brief">今日启动${routineCount ? ` (${routineCount})` : ''}</button>
+            <button type="button" class="dsh-tab${state.leftView === 'sessions' ? ' active' : ''}" data-left-view="sessions">任务管理</button>
+            <button type="button" class="dsh-tab${state.leftView === 'insights' ? ' active' : ''}" data-left-view="insights">周期洞察</button>
+          </div>
+          ${state.leftView === 'sessions' ? `
+            <button type="button" class="dsh-btn xs" aria-pressed="${state.hidePinned ? 'true' : 'false'}" data-action="toggle-hide-pinned">
+              ${state.hidePinned ? `已屏蔽置顶 (${state.sessions.filter((s) => s.pinned).length})` : '显示置顶中'}
+            </button>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderBriefColumn() {
+      const b = state.todayBrief || {};
+      const routines = state.sessions.filter((s) => s.is_routine && !s.archived);
+      const openCarries = state.carryovers.filter((c) => !c.done);
+      return `
+        ${renderLeftNavBar()}
+        <div class="dsh-scroll">
+          <div class="dsh-brief-card accent">
+            <div class="dsh-brief-head">
+              <span>早晚盘收束 · ${esc(b.date || '今日')}</span>
+              <div class="dsh-action-group">
+                <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="open" ${state.briefLoading ? 'disabled' : ''}>采集早盘</button>
+                <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="close" ${state.briefLoading ? 'disabled' : ''}>采集晚盘</button>
+              </div>
+            </div>
+            <div class="dsh-idea-body">
+              ${routines.length > 0
+                ? `检测到左侧有 <b>${routines.length}</b> 个零散的 Day Open / Day Close 会话。归纳到本概览后可一键归档，让左侧对话区只留主线任务。`
+                : '当前左侧没有堆积零散的 Day Open / Day Close 会话，非常清爽。'}
+            </div>
+            ${routines.length > 0 ? `
+              <div class="dsh-card-actions">
+                <button type="button" class="dsh-btn xs primary" data-action="consolidate-routines">收束并归档这 ${routines.length} 个早晚盘会话</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="dsh-carry-box">
+            <div class="dsh-carry-head">
+              <span>今日待接续与遗留启动 (${openCarries.length})</span>
+              <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">刷新同步</button>
+            </div>
+            ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">暂无待接续事项，已自动扫描 00_专注区/每日交接 与 inbox-todos.md。</div>' : state.carryovers.slice(0, 8).map((c) => `
+              <div class="dsh-carry-item${c.done ? ' done' : ''}">
+                <input type="checkbox" ${c.done ? 'checked' : ''} data-action="carry-toggle" data-id="${esc(c.id)}" />
+                <div class="dsh-carry-text">
+                  <div>${esc(c.title)}</div>
+                  ${c.context ? `<div class="dsh-carry-meta">${esc(c.context)}</div>` : ''}
+                </div>
+                <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开新会话</button>
+              </div>
+            `).join('')}
+            <input class="dsh-search" type="text" placeholder="补一条今日启动事项，回车添加…" data-input="carry-new" />
+          </div>
+
+          ${b.latest_open ? `
+            <div class="dsh-brief-card">
+              <div class="dsh-brief-head">
+                <span>最新早盘 · ${esc(b.latest_open.file)}</span>
+                <span class="dsh-time">${esc(b.latest_open.updated_at)}</span>
+              </div>
+              ${(b.latest_open.highlights || []).length ? `<ul class="dsh-brief-list">${b.latest_open.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : `<div class="dsh-idea-body">${esc(b.latest_open.preview)}</div>`}
+            </div>
+          ` : ''}
+
+          ${b.latest_close ? `
+            <div class="dsh-brief-card">
+              <div class="dsh-brief-head">
+                <span>最新晚盘 · ${esc(b.latest_close.file)}</span>
+                <span class="dsh-time">${esc(b.latest_close.updated_at)}</span>
+              </div>
+              ${(b.latest_close.highlights || []).length ? `<ul class="dsh-brief-list">${b.latest_close.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : `<div class="dsh-idea-body">${esc(b.latest_close.preview)}</div>`}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderInsightsColumn() {
+      const ins = state.insights;
+      const st = ins?.stats || {};
+      const tips = ins?.session_tips || [];
+      const ideas = ins?.system_ideas || [];
+      const periods = [
+        { k: '3d', lbl: '3天' },
+        { k: '7d', lbl: '一周' },
+        { k: '30d', lbl: '一个月' },
+        { k: 'all', lbl: '更长' },
+      ];
+      return `
+        ${renderLeftNavBar()}
+        <div class="dsh-toolbar">
+          <div class="dsh-tabs">
+            ${periods.map((p) => `<button type="button" class="dsh-tab${state.insightPeriod === p.k ? ' active' : ''}" data-insight-period="${p.k}">${p.lbl}</button>`).join('')}
+          </div>
+          <button type="button" class="dsh-btn xs soft" data-action="insights-refresh" ${state.insightsLoading ? 'disabled' : ''}>${state.insightsLoading ? '分析中…' : '重新分析'}</button>
+        </div>
+        <div class="dsh-scroll">
+          ${state.insightsLoading && !ins ? '<div class="dsh-empty">正在扫描本机历史会话并提炼洞察…</div>' : (!ins ? '<div class="dsh-empty">点击上方周期标签即可生成会话洞察与系统迭代建议。</div>' : `
+            <div class="dsh-kpi-grid">
+              <div class="dsh-kpi"><span class="dsh-kpi-val acc">${st.work_sessions ?? 0}</span><span class="dsh-kpi-lbl">业务会话</span></div>
+              <div class="dsh-kpi"><span class="dsh-kpi-val">${st.avg_turns ?? 0}</span><span class="dsh-kpi-lbl">平均轮次</span></div>
+              <div class="dsh-kpi"><span class="dsh-kpi-val">${st.drifted_count ?? 0}</span><span class="dsh-kpi-lbl">话题延展</span></div>
+              <div class="dsh-kpi"><span class="dsh-kpi-val">${esc(st.peak_hour || '—')}</span><span class="dsh-kpi-lbl">活跃高峰</span></div>
+            </div>
+
+            ${(st.top_projects || []).length ? `
+              <div class="dsh-action-group">
+                ${st.top_projects.map((p) => `<span class="dsh-tag neutral">${esc(p.name)} · ${p.count}</span>`).join('')}
+              </div>
+            ` : ''}
+
+            <div class="dsh-sec-title">
+              <span>给你的 Session 协作建议</span>
+              <span class="dsh-time">${esc(ins.generated_at || '')}</span>
+            </div>
+            ${tips.map((t) => `
+              <div class="dsh-brief-card">
+                <div class="dsh-idea-title">${esc(t.title)}</div>
+                <div class="dsh-idea-body">${esc(t.detail)}</div>
+              </div>
+            `).join('')}
+
+            <div class="dsh-sec-title">
+              <span>给 Harness 系统的迭代方向</span>
+              <span class="dsh-time">点一下直入系统看板</span>
+            </div>
+            ${ideas.length === 0 ? '<div class="dsh-carry-meta">该周期内未发现明显系统摩擦或返工信号。</div>' : ideas.map((it, idx) => {
+              const key = `${state.insightPeriod}_${idx}`;
+              const pushedCode = state.pushedIdeas[key];
+              return `
+                <div class="dsh-brief-card accent">
+                  <div class="dsh-idea-title">${esc(it.title)}</div>
+                  <div class="dsh-idea-body">${esc(it.detail)}</div>
+                  ${it.evidence ? `<div class="dsh-idea-ev">依据：${esc(it.evidence)}</div>` : ''}
+                  <div class="dsh-card-actions">
+                    <span class="dsh-tag neutral">${esc(it.category || '系统迭代')}</span>
+                    ${pushedCode
+                      ? `<span class="dsh-tag">已入看板 ${esc(pushedCode)}</span>`
+                      : `<button type="button" class="dsh-btn xs primary" data-action="push-idea" data-idx="${idx}">转成系统看板 Issue</button>`}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          `)}
+        </div>
+      `;
+    }
+
     function renderLeftListColumn() {
       const sessions = filteredSessions();
-      const openCarries = state.carryovers.filter((c) => !c.done);
-      const pinnedCount = state.sessions.filter((s) => s.pinned).length;
-      const visibleTodayCount = state.sessions.filter((s) => (!state.hidePinned || !s.pinned) && isTodayIso(s.update_time || s.create_time)).length;
-
       return `
-        <div class="dsh-col-head">
-          <div class="dsh-col-title">
-            <span>任务管理</span>
-            <span class="dsh-pill-count">${visibleTodayCount}</span>
-          </div>
-          <div class="dsh-action-group">
-            <button type="button" class="dsh-btn xs" aria-pressed="${state.hidePinned ? 'true' : 'false'}" data-action="toggle-hide-pinned">
-              ${state.hidePinned ? `已屏蔽置顶 (${pinnedCount})` : '显示置顶中'}
-            </button>
-            <button type="button" class="dsh-btn xs ghost" data-action="toggle-carry">
-              ${state.carryOpen ? '收起接续' : `遗留接续 (${openCarries.length})`}
-            </button>
-          </div>
-        </div>
+        ${renderLeftNavBar()}
 
         <div class="dsh-toolbar">
           <div class="dsh-tabs">
@@ -326,26 +488,6 @@
         </div>
 
         <div class="dsh-scroll">
-          ${state.carryOpen ? `
-            <div class="dsh-carry-box">
-              <div class="dsh-carry-head">
-                <span>今日接续 · 遗留启动 (${openCarries.length})</span>
-                <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">从专注区同步</button>
-              </div>
-              ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">暂无待接续遗留项，可从 00_专注区同步或直接添加。</div>' : state.carryovers.slice(0, 6).map((c) => `
-                <div class="dsh-carry-item${c.done ? ' done' : ''}">
-                  <input type="checkbox" ${c.done ? 'checked' : ''} data-action="carry-toggle" data-id="${esc(c.id)}" />
-                  <div class="dsh-carry-text">
-                    <div>${esc(c.title)}</div>
-                    ${c.context ? `<div class="dsh-carry-meta">${esc(c.context)}</div>` : ''}
-                  </div>
-                  <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开新会话</button>
-                </div>
-              `).join('')}
-              <input class="dsh-search" type="text" placeholder="补一条待接续事项，回车添加…" data-input="carry-new" />
-            </div>
-          ` : ''}
-
           ${sessions.length === 0 ? `
             <div class="dsh-empty">当前筛选下没有未置顶会话。<br/>可切到「全部」或从右侧便签一键生成新会话。</div>
           ` : sessions.map((s) => {
@@ -357,6 +499,7 @@
                   <div class="dsh-session-title-row">
                     <span class="dsh-dot${s.run_state === 'RUN_STATE_RUNNING' ? ' running' : ''}"></span>
                     <span class="dsh-session-title">${esc(s.title)}</span>
+                    ${s.is_routine ? '<span class="dsh-tag neutral">早晚盘</span>' : ''}
                     ${s.project_label ? `<span class="dsh-tag">${esc(s.project_label)}</span>` : ''}
                   </div>
                   <div class="dsh-action-group">
@@ -453,7 +596,11 @@
 
           <div class="dsh-main">
             <section class="dsh-col dsh-col-left">
-              ${state.selectedSessionId ? renderDetailColumn() : renderLeftListColumn()}
+              ${state.selectedSessionId
+                ? renderDetailColumn()
+                : (state.leftView === 'brief'
+                  ? renderBriefColumn()
+                  : (state.leftView === 'insights' ? renderInsightsColumn() : renderLeftListColumn()))}
             </section>
 
             <section class="dsh-col dsh-col-right">
@@ -637,14 +784,67 @@
       bindDragAndResize();
 
       root.onclick = async (e) => {
-        const target = e.target.closest('[data-action], [data-session-filter], [data-note-filter]');
+        const target = e.target.closest('[data-action], [data-left-view], [data-insight-period], [data-session-filter], [data-note-filter]');
         if (!target) return;
 
+        if (target.dataset.leftView) {
+          state.leftView = target.dataset.leftView;
+          state.selectedSessionId = '';
+          render();
+          if (state.leftView === 'insights' && (!state.insights || state.insights.period !== state.insightPeriod)) {
+            await loadInsights(state.insightPeriod, false);
+          }
+          return;
+        }
+        if (target.dataset.insightPeriod) {
+          await loadInsights(target.dataset.insightPeriod, false);
+          return;
+        }
         if (target.dataset.sessionFilter) { state.sessionFilter = target.dataset.sessionFilter; render(); return; }
         if (target.dataset.noteFilter) { state.noteFilter = target.dataset.noteFilter; render(); return; }
 
         const action = target.dataset.action;
         const id = target.dataset.id || '';
+
+        if (action === 'insights-refresh') { await loadInsights(state.insightPeriod, true); return; }
+        if (action === 'collect-brief') {
+          state.briefLoading = true;
+          render();
+          showToast(target.dataset.mode === 'close' ? '正在采集晚盘数据…' : '正在采集早盘数据…');
+          const res = await rpc('today_collect', { mode: target.dataset.mode || 'open' });
+          state.briefLoading = false;
+          if (res?.ok) {
+            state.todayBrief = res;
+            if (Array.isArray(res.carryovers)) state.carryovers = res.carryovers;
+            showToast('已完成采集并刷新今日启动概览');
+          } else showToast(res?.error || '采集失败');
+          render();
+          return;
+        }
+        if (action === 'consolidate-routines') {
+          const routines = state.sessions.filter((s) => s.is_routine && !s.archived);
+          if (!routines.length) return;
+          showToast(`正在收束并归档 ${routines.length} 个早晚盘会话…`);
+          const res = await rpc('consolidate_routines', { conversation_ids: routines.map((s) => s.id) });
+          if (res?.ok) {
+            showToast(`已收束并归档 ${res.archived_count || 0} 个早晚盘会话`);
+            await refreshAll();
+          } else showToast(res?.error || '收束归档失败');
+          return;
+        }
+        if (action === 'push-idea') {
+          const idx = Number(target.dataset.idx);
+          const item = (state.insights?.system_ideas || [])[idx];
+          if (!item) return;
+          showToast('正在写入系统看板…');
+          const res = await rpc('insight_to_issue', item);
+          if (res?.ok && res.issue_code) {
+            state.pushedIdeas[`${state.insightPeriod}_${idx}`] = res.issue_code;
+            showToast(`已转入系统看板：${res.issue_code}`);
+            render();
+          } else showToast(res?.error || '写入系统看板失败');
+          return;
+        }
 
         if (action === 'close') { close(); return; }
         if (action === 'refresh') { await refreshAll(); return; }

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+import hub_insights
 import hub_store
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -171,6 +172,18 @@ def make_handler(token: str, sandbox: bool = False):
                 self._send_json({"ok": True, "carryovers": items, "counts": hub_store.get_counts()})
                 return
 
+            if path == "/api/today-brief":
+                brief = hub_insights.build_today_brief()
+                self._send_json({"ok": True, **brief})
+                return
+
+            if path == "/api/insights":
+                period = (qs.get("period") or ["7d"])[0]
+                force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+                res = hub_insights.generate_insights(period=period, force=force)
+                self._send_json(res)
+                return
+
             if path == "/api/events":
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -243,7 +256,7 @@ def make_handler(token: str, sandbox: bool = False):
                 return
 
             if path == "/api/carryovers/refresh":
-                res = hub_store.sync_carryovers_from_workspace()
+                res = hub_insights.sync_carryovers_deep()
                 broadcast_event("carryovers_changed")
                 self._send_json(
                     {
@@ -253,6 +266,24 @@ def make_handler(token: str, sandbox: bool = False):
                         "counts": hub_store.get_counts(),
                     }
                 )
+                return
+
+            if path == "/api/today-brief/collect":
+                mode = str(body.get("mode") or "open")
+                res = hub_insights.trigger_collector(mode=mode)
+                brief = hub_insights.build_today_brief()
+                broadcast_event("carryovers_changed")
+                self._send_json({"ok": bool(res.get("ok")), "collect": res, **brief})
+                return
+
+            if path == "/api/insights/to-issue":
+                res = hub_insights.push_idea_to_harness_board(
+                    title=str(body.get("title") or ""),
+                    detail=str(body.get("detail") or ""),
+                    evidence=str(body.get("evidence") or ""),
+                    category=str(body.get("category") or "外部新玩法引入"),
+                )
+                self._send_json(res)
                 return
 
             if path == "/api/sessions/enrich":

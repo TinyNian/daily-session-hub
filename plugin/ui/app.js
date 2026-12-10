@@ -37,6 +37,14 @@
         return api('PATCH', `/api/carryovers/${encodeURIComponent(payload.id)}`, payload);
       case 'carryovers_refresh':
         return api('POST', '/api/carryovers/refresh', {});
+      case 'today_brief':
+        return api('GET', '/api/today-brief');
+      case 'today_collect':
+        return api('POST', '/api/today-brief/collect', payload);
+      case 'insights_get':
+        return api('GET', `/api/insights?period=${encodeURIComponent(payload.period || '7d')}&force=${payload.force ? '1' : '0'}`);
+      case 'insight_to_issue':
+        return api('POST', '/api/insights/to-issue', payload);
       case 'sessions_list':
         return api('POST', '/api/sessions/enrich', { conversations: window.__SANDBOX_SESSIONS__ || [] });
       case 'session_detail': {

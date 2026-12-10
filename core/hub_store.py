@@ -735,6 +735,10 @@ def enrich_sessions(conversations: list[dict[str, Any]]) -> list[dict[str, Any]]
                 "current_direction": direction,
                 "suggested_title": suggested,
                 "drifted": drifted,
+                "is_routine": any(
+                    kw in f"{title} {origin} {str(st.get('summary') or '')}".lower()
+                    for kw in ("day open", "day close", "早盘", "晚盘", "每日交接", "今日工作意图", "今日意图", "daily brief")
+                ),
                 "turn_count": turn_count,
                 "note": meta.get("note", ""),
             }
