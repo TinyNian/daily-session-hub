@@ -1,4 +1,4 @@
-# 任务总管（Daily Session Hub）
+# 任务总管
 
 > 跑在 Antigravity 左侧栏的本机插件：把越开越乱的对话收拢清楚，再配一块随时能记灵感、随时一键开新对话的「思维行囊」。
 
@@ -69,4 +69,4 @@ python3 tools/sandbox.py  # 用虚构数据体验沙盒（不动本机数据）
 
 接下来会继续沿着「**从日常真实 Session 里自动提炼 Harness 机制改进方向、沉淀优质方法论**」的方向迭代。
 
-欢迎拉下来试用，遇到 bug 或有顺手的交互想法，直接提 [Issue](https://github.com/yiliqi78/daily-session-hub/issues)。详细架构与开发接续见 [docs/HANDOFF.md](docs/HANDOFF.md)。
+欢迎拉下来试用，遇到问题或有顺手的交互想法，直接提 [Issue](https://github.com/yiliqi78/daily-session-hub/issues)。详细架构与开发接续见 [docs/HANDOFF.md](docs/HANDOFF.md)。
