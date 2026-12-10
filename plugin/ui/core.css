@@ -218,7 +218,16 @@
   flex: none;
 }
 .dsh-card.selected {
-  box-shadow: inset 0 0 0 1.5px var(--acc), 0 4px 12px -8px var(--acc-glow);
+  background: #f2f4f7;
+  box-shadow: inset 0 0 0 1px rgba(27, 29, 34, .22);
+}
+.dsh-root[data-skin="sky"] .dsh-card.selected {
+  background: #edf4ff;
+  box-shadow: inset 0 0 0 1px rgba(29, 97, 209, .26);
+}
+.dsh-root[data-skin="night"] .dsh-card.selected {
+  background: #272b35;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
 }
 .dsh-card.pressing {
   transform: scale(.985);
