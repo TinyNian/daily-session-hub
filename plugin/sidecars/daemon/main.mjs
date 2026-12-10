@@ -111,14 +111,15 @@ async function getSessionDetail({ conversation_id }) {
 
 async function renameConversation({ conversation_id, title }) {
   if (!conversation_id || !title) return { ok: false, error: '缺少会话 ID 或标题' };
+  const cleanTitle = String(title).trim();
   const res = await callConversationService('UpdateConversation', {
     conversationId: String(conversation_id),
-    title: String(title).trim(),
+    annotations: { title: cleanTitle },
   });
   if (!res.ok) return res;
   await callCore('POST', '/api/session-meta', null, {
     conversation_id: String(conversation_id),
-    suggested_title: String(title).trim(),
+    suggested_title: cleanTitle,
   });
   return { ok: true };
 }
@@ -127,7 +128,7 @@ async function pinConversation({ conversation_id, pinned }) {
   if (!conversation_id) return { ok: false, error: '缺少会话 ID' };
   const res = await callConversationService('UpdateConversation', {
     conversationId: String(conversation_id),
-    pinned: Boolean(pinned),
+    annotations: { pinned: Boolean(pinned) },
   });
   return res.ok ? { ok: true } : res;
 }
@@ -282,6 +283,17 @@ async function attachWindow(target) {
   }
 }
 
+async function ensureInjected(entry) {
+  const { script, codeHash } = cdp.buildInjectionSource(lastCounts || {});
+  try {
+    const check = await entry.session.evaluate('window.__dailySessionHub && window.__dailySessionHub.codeHash || ""');
+    const curHash = String(check?.result?.value || '');
+    if (curHash === codeHash) return;
+    await entry.session.send('Runtime.addBinding', { name: cdp.BINDING_NAME });
+    await entry.session.evaluate(script);
+  } catch {}
+}
+
 async function pollWindows() {
   if (shuttingDown) return;
   const port = cdp.readActivePort();
@@ -289,8 +301,11 @@ async function pollWindows() {
   let targets = [];
   try { targets = await cdp.listWorkbenchTargets(port); } catch { return; }
   for (const t of targets) {
-    if (!sessions.has(t.id || t.webSocketDebuggerUrl)) {
+    const id = t.id || t.webSocketDebuggerUrl;
+    if (!sessions.has(id)) {
       await attachWindow(t);
+    } else {
+      await ensureInjected(sessions.get(id));
     }
   }
 }
