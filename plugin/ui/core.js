@@ -90,6 +90,7 @@
       renamingInDetail: false,
       renameDraft: '',
       autoRenamingId: '',
+      selectMode: false,
       selectedIds: [],
       handoffModalOpen: false,
       handoffFocus: '',
@@ -337,9 +338,12 @@
             <button type="button" class="dsh-tab${state.leftView === 'insights' ? ' active' : ''}" data-left-view="insights">周期洞察</button>
           </div>
           ${state.leftView === 'sessions' ? `
-            <button type="button" class="dsh-btn xs" aria-pressed="${state.hidePinned ? 'true' : 'false'}" data-action="toggle-hide-pinned">
-              ${state.hidePinned ? `已屏蔽置顶 (${state.sessions.filter((s) => s.pinned).length})` : '显示置顶中'}
-            </button>
+            <div class="dsh-action-group">
+              <button type="button" class="dsh-btn xs ghost" data-action="toggle-select-mode">${state.selectMode ? '退出多选' : '多选'}</button>
+              <button type="button" class="dsh-btn xs" aria-pressed="${state.hidePinned ? 'true' : 'false'}" data-action="toggle-hide-pinned">
+                ${state.hidePinned ? `已屏蔽置顶 (${state.sessions.filter((s) => s.pinned).length})` : '显示置顶中'}
+              </button>
+            </div>
           ` : ''}
         </div>
       `;
@@ -581,12 +585,12 @@
           <input class="dsh-search" type="search" placeholder="搜标题、项目或走向…" value="${esc(state.sessionQuery)}" data-input="session-search" />
         </div>
 
-        ${selCount > 0 ? `
+        ${state.selectMode ? `
           <div class="dsh-select-bar">
-            <span class="dsh-time" style="color:var(--fg);font-weight:600;">已选 ${selCount} 个会话</span>
+            <span class="dsh-time" style="color:var(--fg);font-weight:600;">${selCount > 0 ? `已选 ${selCount} 个会话` : '点选要汇总的会话'}</span>
             <div class="dsh-action-group">
-              <button type="button" class="dsh-btn xs ghost" data-action="session-clear-select">清空</button>
-              <button type="button" class="dsh-btn xs primary" data-action="handoff-open">汇总 Handoff</button>
+              <button type="button" class="dsh-btn xs ghost" data-action="session-clear-select">取消</button>
+              <button type="button" class="dsh-btn xs primary" data-action="handoff-open" ${selCount === 0 ? 'disabled' : ''}>汇总 Handoff</button>
             </div>
           </div>
         ` : ''}
@@ -599,10 +603,10 @@
             const nowDir = s.current_direction || s.summary || origin;
             const checked = state.selectedIds.includes(s.id);
             return `
-              <article class="dsh-card clickable${checked ? ' selected' : ''}" data-action="open-detail" data-id="${esc(s.id)}">
+              <article class="dsh-card clickable${checked ? ' selected' : ''}" data-session-card="${esc(s.id)}" data-action="${state.selectMode ? 'session-toggle-select' : 'open-detail'}" data-id="${esc(s.id)}">
                 <div class="dsh-session-top">
                   <div class="dsh-session-title-row">
-                    <input type="checkbox" class="dsh-chk" ${checked ? 'checked' : ''} data-action="session-toggle-select" data-id="${esc(s.id)}" title="勾选加入汇总 Handoff" />
+                    ${state.selectMode ? `<span class="dsh-circle-chk${checked ? ' on' : ''}" aria-hidden="true"><svg viewBox="0 0 12 12"><polyline points="2.2 6.2 4.8 8.8 9.8 3.2"/></svg></span>` : ''}
                     <span class="dsh-dot${s.run_state === 'RUN_STATE_RUNNING' ? ' running' : ''}"></span>
                     <span class="dsh-session-title">${esc(s.title)}</span>
                     ${s.is_routine ? '<span class="dsh-tag neutral">早晚盘</span>' : ''}
@@ -610,21 +614,23 @@
                   </div>
                   <div class="dsh-action-group">
                     <span class="dsh-time">${esc(relTime(s.update_time || s.create_time))}</span>
-                    <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">直达</button>
+                    ${state.selectMode ? '' : `<button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">直达</button>`}
                   </div>
                 </div>
                 <div class="dsh-two-lines">
                   <div class="dsh-line-row"><span class="dsh-line-k">起点</span><span class="dsh-line-v">${esc(origin)}</span></div>
                   <div class="dsh-line-row"><span class="dsh-line-k now">走向</span><span class="dsh-line-v">${esc(nowDir)}</span></div>
                 </div>
-                <div class="dsh-card-actions">
-                  <div class="dsh-action-group">
-                    <button type="button" class="dsh-btn xs soft" data-action="session-auto-rename" data-id="${esc(s.id)}" ${state.autoRenamingId === s.id ? 'disabled' : ''}>${state.autoRenamingId === s.id ? '命名中…' : '自动命名'}</button>
-                    <button type="button" class="dsh-btn xs ghost" data-action="session-pin" data-id="${esc(s.id)}">${s.pinned ? '取消置顶' : '置顶'}</button>
-                    <button type="button" class="dsh-btn xs ghost" data-action="session-archive" data-id="${esc(s.id)}">归档</button>
+                ${state.selectMode ? '' : `
+                  <div class="dsh-card-actions">
+                    <div class="dsh-action-group">
+                      <button type="button" class="dsh-btn xs soft" data-action="session-auto-rename" data-id="${esc(s.id)}" ${state.autoRenamingId === s.id ? 'disabled' : ''}>${state.autoRenamingId === s.id ? '命名中…' : '自动命名'}</button>
+                      <button type="button" class="dsh-btn xs ghost" data-action="session-pin" data-id="${esc(s.id)}">${s.pinned ? '取消置顶' : '置顶'}</button>
+                      <button type="button" class="dsh-btn xs ghost" data-action="session-archive" data-id="${esc(s.id)}">归档</button>
+                    </div>
+                    <span class="dsh-time">点看详情 · 长按多选</span>
                   </div>
-                  <span class="dsh-time">点卡片看详情</span>
-                </div>
+                `}
               </article>
             `;
           }).join('')}
@@ -1129,6 +1135,15 @@
           } else showToast(res?.error || '改名失败');
           return;
         }
+        if (action === 'toggle-select-mode') {
+          state.selectMode = !state.selectMode;
+          if (!state.selectMode) {
+            state.selectedIds = [];
+            state.handoffModalOpen = false;
+          }
+          render();
+          return;
+        }
         if (action === 'session-toggle-select') {
           e.stopPropagation();
           if (!id) return;
@@ -1142,6 +1157,7 @@
           return;
         }
         if (action === 'session-clear-select') {
+          state.selectMode = false;
           state.selectedIds = [];
           state.handoffModalOpen = false;
           render();
@@ -1178,6 +1194,7 @@
           });
           state.handoffSubmitting = false;
           if (res?.ok && res.conversation_id) {
+            state.selectMode = false;
             state.selectedIds = [];
             state.handoffModalOpen = false;
             state.handoffFocus = '';
@@ -1355,6 +1372,49 @@
           }
           return;
         }
+      };
+
+      // 长按任意会话卡片（420ms）自动激活多选模式
+      let suppressNextClick = false;
+      root.querySelectorAll('[data-session-card]').forEach((card) => {
+        if (state.selectMode) return;
+        let timer = null;
+        let sx = 0;
+        let sy = 0;
+        const cancel = () => {
+          if (timer) { clearTimeout(timer); timer = null; }
+          card.classList.remove('pressing');
+        };
+        card.onpointerdown = (e) => {
+          if (e.button !== 0 || e.target.closest('button')) return;
+          sx = e.clientX;
+          sy = e.clientY;
+          card.classList.add('pressing');
+          timer = setTimeout(() => {
+            timer = null;
+            card.classList.remove('pressing');
+            suppressNextClick = true;
+            const cid = card.dataset.sessionCard;
+            state.selectMode = true;
+            if (cid && !state.selectedIds.includes(cid)) {
+              state.selectedIds = state.selectedIds.concat([cid]);
+            }
+            render();
+            showToast('已进入多选模式，继续点选或点「汇总 Handoff」');
+            setTimeout(() => { suppressNextClick = false; }, 260);
+          }, 420);
+        };
+        card.onpointermove = (e) => {
+          if (timer && (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8)) cancel();
+        };
+        card.onpointerup = cancel;
+        card.onpointerleave = cancel;
+        card.onpointercancel = cancel;
+      });
+      const origOnClick = root.onclick;
+      root.onclick = async (e) => {
+        if (suppressNextClick) { e.preventDefault(); e.stopPropagation(); return; }
+        return origOnClick(e);
       };
 
       const sSearch = root.querySelector('[data-input="session-search"]');
