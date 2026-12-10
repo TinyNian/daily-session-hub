@@ -5,6 +5,7 @@
 
   const GEOM_KEY = 'dsh-window-geom-v1';
   const PIN_KEY = 'dsh-pin-widget-v1';
+  const SKIN_PREF_KEY = 'dsh-skin-pref-v1';
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -67,6 +68,7 @@
 
     const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620 });
     const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
+    const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'luckin-sky', mode: 'light' });
 
     const state = {
       open: standalone,
@@ -93,9 +95,14 @@
       pushedIdeas: {},
       noteFilter: 'active',
       noteQuery: '',
+      editingNoteId: '',
+      editNoteDraft: '',
+      editNoteTag: '',
+      settingsOpen: false,
       carryOpen: false,
       geom: savedGeom,
       pinWidget: savedPin,
+      skinPref: savedSkinPref,
       skin: { look: 'mochi', pal: 'lavender', theme: 'light', accent: '' },
     };
 
@@ -118,13 +125,31 @@
     }
 
     function applySkin() {
-      root.setAttribute('data-look', state.skin.look || 'mochi');
-      root.setAttribute('data-pal', state.skin.pal || 'lavender');
-      root.setAttribute('data-theme', state.skin.theme || 'light');
-      if (state.skin.accent) {
-        root.style.setProperty('--acc', state.skin.accent);
-      } else {
+      const preset = state.skinPref?.preset || 'luckin-sky';
+      const modePref = state.skinPref?.mode || 'light';
+      const resolvedTheme = modePref === 'auto' ? (state.skin.theme || 'light') : modePref;
+      if (preset === 'luckin-sky' || preset === 'luckin-red') {
+        root.setAttribute('data-look', preset);
+        root.setAttribute('data-pal', 'default');
+        root.setAttribute('data-theme', resolvedTheme);
         root.style.removeProperty('--acc');
+      } else if (preset === 'mochi-peach') {
+        root.setAttribute('data-look', 'mochi');
+        root.setAttribute('data-pal', 'peach');
+        root.setAttribute('data-theme', resolvedTheme);
+        root.style.removeProperty('--acc');
+      } else if (preset === 'harness') {
+        root.setAttribute('data-look', 'harness');
+        root.setAttribute('data-pal', 'cloud');
+        root.setAttribute('data-theme', resolvedTheme);
+        root.style.removeProperty('--acc');
+      } else {
+        // host: 跟随宿主 Tiny Mochi 皮肤
+        root.setAttribute('data-look', state.skin.look || 'mochi');
+        root.setAttribute('data-pal', state.skin.pal || 'lavender');
+        root.setAttribute('data-theme', modePref === 'auto' ? (state.skin.theme || 'light') : resolvedTheme);
+        if (state.skin.accent) root.style.setProperty('--acc', state.skin.accent);
+        else root.style.removeProperty('--acc');
       }
     }
 
@@ -590,6 +615,23 @@
             <div class="dsh-header-actions">
               <button type="button" class="dsh-btn soft" data-action="digest-notes">日结沉淀便签</button>
               <button type="button" class="dsh-btn" data-action="refresh">${state.loading ? '刷新中…' : '刷新'}</button>
+              <div class="dsh-menu-wrap">
+                <button type="button" class="dsh-btn" aria-pressed="${state.settingsOpen ? 'true' : 'false'}" data-action="toggle-settings">外观</button>
+                ${state.settingsOpen ? `
+                  <div class="dsh-pop-menu">
+                    <div class="dsh-menu-label">主题风格</div>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'luckin-sky' ? ' on' : ''}" data-skin-preset="luckin-sky"><span>瑞幸 1205 · 蓝玻</span><span class="dsh-swatch" style="background:#1f74e0"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'luckin-red' ? ' on' : ''}" data-skin-preset="luckin-red"><span>瑞幸 1205 · 素白红</span><span class="dsh-swatch" style="background:#e2373a"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'host' ? ' on' : ''}" data-skin-preset="host"><span>跟随客户端（浅紫）</span><span class="dsh-swatch" style="background:#8b6eff"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'mochi-peach' ? ' on' : ''}" data-skin-preset="mochi-peach"><span>麻薯蜜桃</span><span class="dsh-swatch" style="background:#ff7e6b"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'harness' ? ' on' : ''}" data-skin-preset="harness"><span>档案极简</span><span class="dsh-swatch" style="background:#18181b"></span></button>
+                    <div class="dsh-menu-label">明暗模式</div>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'light' ? ' on' : ''}" data-skin-mode="light"><span>明朗浅色</span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'dark' ? ' on' : ''}" data-skin-mode="dark"><span>夜间深色</span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'auto' ? ' on' : ''}" data-skin-mode="auto"><span>跟随系统</span></button>
+                  </div>
+                ` : ''}
+              </div>
               ${standalone ? '' : '<button type="button" class="dsh-btn ghost" data-action="close" title="关闭 (Esc)">✕</button>'}
             </div>
           </header>
@@ -648,19 +690,33 @@
                       </div>
                       <span class="dsh-time">${esc(relTime(n.updated_at || n.created_at))}</span>
                     </div>
-                    <div class="dsh-note-body">${esc(n.content)}</div>
-                    <div class="dsh-card-actions">
-                      <div class="dsh-action-group">
-                        <button type="button" class="dsh-btn xs primary" data-action="note-start" data-id="${esc(n.id)}">一键新会话</button>
-                        ${n.linked_conversation_id ? `<button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(n.linked_conversation_id)}">去会话</button>` : ''}
+                    ${state.editingNoteId === n.id ? `
+                      <div class="dsh-note-edit">
+                        <textarea data-input="edit-note-content">${esc(state.editNoteDraft)}</textarea>
+                        <div class="dsh-composer-foot">
+                          <input class="dsh-tag-input" type="text" value="${esc(state.editNoteTag)}" placeholder="标签" data-input="edit-note-tag" />
+                          <div class="dsh-action-group">
+                            <button type="button" class="dsh-btn xs ghost" data-action="note-edit-cancel">取消</button>
+                            <button type="button" class="dsh-btn xs primary" data-action="note-edit-save" data-id="${esc(n.id)}">保存</button>
+                          </div>
+                        </div>
                       </div>
-                      <div class="dsh-action-group">
-                        <button type="button" class="dsh-btn xs ghost" data-action="note-copy" data-id="${esc(n.id)}">复制</button>
-                        <button type="button" class="dsh-btn xs ghost" data-action="note-pin" data-id="${esc(n.id)}">${n.pinned ? '取消置顶' : '置顶'}</button>
-                        <button type="button" class="dsh-btn xs ghost" data-action="note-archive" data-id="${esc(n.id)}">${n.status === 'archived' ? '恢复' : '归档'}</button>
-                        <button type="button" class="dsh-btn xs ghost" data-action="note-delete" data-id="${esc(n.id)}">删</button>
+                    ` : `
+                      <div class="dsh-note-body">${esc(n.content)}</div>
+                      <div class="dsh-card-actions">
+                        <div class="dsh-action-group">
+                          <button type="button" class="dsh-btn xs primary" data-action="note-start" data-id="${esc(n.id)}">一键新会话</button>
+                          ${n.linked_conversation_id ? `<button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(n.linked_conversation_id)}">去会话</button>` : ''}
+                        </div>
+                        <div class="dsh-action-group">
+                          <button type="button" class="dsh-btn xs ghost" data-action="note-edit-open" data-id="${esc(n.id)}">编辑</button>
+                          <button type="button" class="dsh-btn xs ghost" data-action="note-copy" data-id="${esc(n.id)}">复制</button>
+                          <button type="button" class="dsh-btn xs ghost" data-action="note-pin" data-id="${esc(n.id)}">${n.pinned ? '取消置顶' : '置顶'}</button>
+                          <button type="button" class="dsh-btn xs ghost" data-action="note-archive" data-id="${esc(n.id)}">${n.status === 'archived' ? '恢复' : '归档'}</button>
+                          <button type="button" class="dsh-btn xs ghost" data-action="note-delete" data-id="${esc(n.id)}">删</button>
+                        </div>
                       </div>
-                    </div>
+                    `}
                   </article>
                 `).join('')}
               </div>
@@ -784,8 +840,29 @@
       bindDragAndResize();
 
       root.onclick = async (e) => {
-        const target = e.target.closest('[data-action], [data-left-view], [data-insight-period], [data-session-filter], [data-note-filter]');
-        if (!target) return;
+        const target = e.target.closest('[data-action], [data-skin-preset], [data-skin-mode], [data-left-view], [data-insight-period], [data-session-filter], [data-note-filter]');
+        if (!target) {
+          if (state.settingsOpen && !e.target.closest('.dsh-menu-wrap')) {
+            state.settingsOpen = false;
+            render();
+          }
+          return;
+        }
+
+        if (target.dataset.skinPreset) {
+          state.skinPref.preset = target.dataset.skinPreset;
+          saveJson(SKIN_PREF_KEY, state.skinPref);
+          state.settingsOpen = false;
+          render();
+          return;
+        }
+        if (target.dataset.skinMode) {
+          state.skinPref.mode = target.dataset.skinMode;
+          saveJson(SKIN_PREF_KEY, state.skinPref);
+          state.settingsOpen = false;
+          render();
+          return;
+        }
 
         if (target.dataset.leftView) {
           state.leftView = target.dataset.leftView;
@@ -846,6 +923,33 @@
           return;
         }
 
+        if (action === 'toggle-settings') { state.settingsOpen = !state.settingsOpen; render(); return; }
+        if (action === 'note-edit-open') {
+          const n = state.notes.find((x) => x.id === id);
+          if (!n) return;
+          state.editingNoteId = id;
+          state.editNoteDraft = n.content || '';
+          state.editNoteTag = n.tag || '';
+          render();
+          const ta = root.querySelector('[data-input="edit-note-content"]');
+          if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+          return;
+        }
+        if (action === 'note-edit-cancel') { state.editingNoteId = ''; render(); return; }
+        if (action === 'note-edit-save') {
+          const ta = root.querySelector('[data-input="edit-note-content"]');
+          const tagInp = root.querySelector('[data-input="edit-note-tag"]');
+          const content = (ta?.value || '').trim();
+          const tag = (tagInp?.value || '').trim();
+          if (!content) { showToast('便签内容不能为空'); return; }
+          const res = await rpc('note_update', { id, content, tag });
+          if (res?.ok) {
+            state.editingNoteId = '';
+            showToast('已更新便签');
+            await refreshAll();
+          } else showToast(res?.error || '保存失败');
+          return;
+        }
         if (action === 'close') { close(); return; }
         if (action === 'refresh') { await refreshAll(); return; }
         if (action === 'toggle-hide-pinned') { state.hidePinned = !state.hidePinned; render(); return; }
@@ -1065,6 +1169,19 @@
             e.preventDefault();
             const btn = root.querySelector('[data-action="pin-note-save"]');
             if (btn) btn.click();
+          }
+        };
+      }
+      const editTa = root.querySelector('[data-input="edit-note-content"]');
+      if (editTa) {
+        editTa.onkeydown = (e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            e.preventDefault();
+            const btn = root.querySelector('[data-action="note-edit-save"]');
+            if (btn) btn.click();
+          } else if (e.key === 'Escape') {
+            state.editingNoteId = '';
+            render();
           }
         };
       }
