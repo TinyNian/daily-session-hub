@@ -67,7 +67,7 @@
       onCountsChange = null,
     } = opts;
 
-    const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620 });
+    const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620, rightW: 350, rightCollapsed: false });
     const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
     const VALID_SKINS = new Set(['her', 'sky', 'night']);
     const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'her' });
@@ -639,7 +639,7 @@
               <span class="dsh-sub">会话脉络 · 便签行囊</span>
             </div>
             <div class="dsh-header-actions">
-              <button type="button" class="dsh-btn soft" data-action="digest-notes">日结沉淀便签</button>
+              ${state.geom.rightCollapsed ? '<button type="button" class="dsh-btn soft" data-action="toggle-right-col">展开思维行囊</button>' : ''}
               <button type="button" class="dsh-btn" data-action="refresh">${state.loading ? '刷新中…' : '刷新'}</button>
               <div class="dsh-menu-wrap">
                 <button type="button" class="dsh-btn" aria-pressed="${state.settingsOpen ? 'true' : 'false'}" data-action="toggle-settings">外观</button>
@@ -665,17 +665,23 @@
                   : (state.leftView === 'insights' ? renderInsightsColumn() : renderLeftListColumn()))}
             </section>
 
-            <section class="dsh-col dsh-col-right">
+            <div class="dsh-splitter" data-splitter ${state.geom.rightCollapsed ? 'hidden' : ''} title="拖动调整左右分栏宽度"></div>
+
+            <section class="dsh-col dsh-col-right" data-right-col ${state.geom.rightCollapsed ? 'hidden' : ''} style="width:${clamp(Number(state.geom.rightW) || 350, 250, 560)}px;">
               <div class="dsh-col-head">
                 <div class="dsh-col-title">
                   <span>思维行囊</span>
                   <span class="dsh-pill-count">${activeNotesCount}</span>
                 </div>
-                ${standalone ? '' : `
-                  <button type="button" class="dsh-btn xs" aria-pressed="${state.pinWidget.pinned ? 'true' : 'false'}" data-action="toggle-pin-widget" title="钉为最前端浮动小卡片">
-                    ${state.pinWidget.pinned ? '已钉在最前' : 'Pin 到最前'}
-                  </button>
-                `}
+                <div class="dsh-action-group">
+                  <button type="button" class="dsh-btn xs soft" data-action="digest-notes">整理今日行动</button>
+                  ${standalone ? '' : `
+                    <button type="button" class="dsh-btn xs" aria-pressed="${state.pinWidget.pinned ? 'true' : 'false'}" data-action="toggle-pin-widget" title="钉为最前端浮动小卡片">
+                      ${state.pinWidget.pinned ? '已钉住' : 'Pin'}
+                    </button>
+                  `}
+                  <button type="button" class="dsh-btn xs ghost" data-action="toggle-right-col" title="收起右侧思维行囊">收起</button>
+                </div>
               </div>
 
               <div class="dsh-composer">
@@ -827,6 +833,32 @@
         };
       });
 
+      const splitter = root.querySelector('[data-splitter]');
+      const rightCol = root.querySelector('[data-right-col]');
+      if (splitter && rightCol && shell) {
+        splitter.onpointerdown = (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          const startX = e.clientX;
+          const startW = rightCol.getBoundingClientRect().width;
+          const maxW = Math.max(280, Math.min(560, shell.getBoundingClientRect().width - 340));
+          shell.classList.add('splitting');
+          const onMove = (ev) => {
+            const nw = clamp(Math.round(startW - (ev.clientX - startX)), 250, maxW);
+            rightCol.style.width = `${nw}px`;
+            state.geom.rightW = nw;
+          };
+          const onUp = () => {
+            shell.classList.remove('splitting');
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            saveJson(GEOM_KEY, state.geom);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+      }
+
       const pinEl = root.querySelector('[data-pin-widget]');
       const pinDrag = root.querySelector('[data-pin-drag]');
       if (pinEl && pinDrag) {
@@ -957,6 +989,12 @@
           return;
         }
 
+        if (action === 'toggle-right-col') {
+          state.geom.rightCollapsed = !state.geom.rightCollapsed;
+          saveJson(GEOM_KEY, state.geom);
+          render();
+          return;
+        }
         if (action === 'toggle-settings') { state.settingsOpen = !state.settingsOpen; render(); return; }
         if (action === 'note-edit-open') {
           const n = state.notes.find((x) => x.id === id);
@@ -1179,8 +1217,8 @@
           const active = state.notes.filter((n) => n.status === 'active');
           if (!active.length) { showToast('当前没有待沉淀的活跃便签'); return; }
           const listText = active.map((n, i) => `${i + 1}. ${n.tag ? `[${n.tag}] ` : ''}${n.content}`).join('\n');
-          const prompt = `请帮我把今天「思维行囊」里暂存的 ${active.length} 条便签做一次日结沉淀，按「方法论/规则候选」「项目行动项」「可归档灵感」三类整理清楚，等我确认后再决定写入哪里：\n\n${listText}`;
-          await launchNewSession({ title: '思维行囊日结沉淀', prompt });
+          const prompt = `请帮我把今天「思维行囊」里暂存的 ${active.length} 条便签整理成今日行动清单，按「值得沉淀的规则/方法论」「今天要推进的行动项」「可直接归档的临时想法」三类列清，等我确认后再决定写入哪里：\n\n${listText}`;
+          await launchNewSession({ title: '整理今日行动', prompt });
           return;
         }
       };

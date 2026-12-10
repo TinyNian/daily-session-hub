@@ -170,17 +170,34 @@
 }
 .dsh-btn[aria-pressed="true"]:hover { background: var(--acc); filter: brightness(1.08); }
 
-/* Split Layout */
+/* Split Layout（支持中间分隔线拖动 + 右栏一键收起） */
 .dsh-main {
   flex: 1; min-height: 0;
-  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(290px, 1fr);
-}
-@media (max-width: 720px) {
-  .dsh-main { grid-template-columns: 1fr; overflow-y: auto; }
+  display: flex; overflow: hidden;
 }
 .dsh-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.dsh-col-left { border-right: 1px solid var(--line); }
-.dsh-col-right { background: var(--bg2); }
+.dsh-col-left { flex: 1; min-width: 320px; }
+.dsh-col-right { flex: none; background: var(--bg2); }
+.dsh-col-right[hidden] { display: none !important; }
+
+.dsh-splitter {
+  width: 6px; flex: none; cursor: col-resize; position: relative;
+  background: transparent; user-select: none; z-index: 3;
+}
+.dsh-splitter::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 1px;
+  background: var(--line); transition: background .14s, width .14s;
+}
+.dsh-splitter:hover::after, .dsh-shell.splitting .dsh-splitter::after {
+  width: 2px; left: 2px; background: var(--acc-line);
+}
+.dsh-splitter[hidden] { display: none !important; }
+.dsh-shell.splitting { user-select: none; }
+@media (max-width: 720px) {
+  .dsh-main { flex-direction: column; overflow-y: auto; }
+  .dsh-col-right { width: 100% !important; }
+  .dsh-splitter { display: none !important; }
+}
 
 .dsh-col-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
