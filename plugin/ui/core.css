@@ -1,106 +1,120 @@
 /* 任务总管（Daily Session Hub）样式
-   - 动态适配当前皮肤主题色（默认浅紫 #8b6eff，自动同步宿主 --mochi-accent）
-   - 窗口化浮层：左侧边栏吸附、顶栏拖动、边缘/右下角缩放、点外关闭
-   - 便签行囊 Pin 到最前端的独立迷你浮动小卡片 */
+   - 5 套独立明朗皮肤：浅紫(lavender) / 蓝玻(sky) / 蜜桃(peach) / 青瓷(sage) / 墨黑(ink)
+   - 完整支持浅色 / 深色 / 自动明暗切换（暗色规则置底高优先级，全皮肤生效）
+   - 锐利纯色高亮按钮，零 1px 顶部偏离灰边 */
 
 :host, .dsh-root {
-  --r: 22px;
-  --acc: #8b6eff;
-  --acc-2: color-mix(in srgb, var(--acc) 76%, #ffffff);
-  --acc-deep: color-mix(in srgb, var(--acc) 84%, #1e1240);
-  --acc-soft: color-mix(in srgb, var(--acc) 12%, transparent);
-  --acc-tint: color-mix(in srgb, var(--acc) 3%, transparent);
-  --acc-line: color-mix(in srgb, var(--acc) 14%, rgba(30, 20, 60, .06));
-  --acc-glow: color-mix(in srgb, var(--acc) 18%, transparent);
+  --r: 20px;
+  --acc: #7c5cff;
+  --acc-deep: #6241e8;
+  --acc-soft: rgba(124, 92, 255, .12);
+  --acc-tint: rgba(124, 92, 255, .04);
+  --acc-line: rgba(124, 92, 255, .28);
+  --acc-glow: rgba(124, 92, 255, .28);
+  --on-ink: #ffffff;
 
-  --glass: rgba(255, 255, 255, .82);
-  --card: rgba(255, 255, 255, .90);
-  --hair: rgba(255, 255, 255, .94);
-  --shade: 40, 36, 64;
-  --blur: blur(34px) saturate(180%);
-  --spring: linear(0, .3 7%, .68 15%, .98 25%, 1.12 34%, 1.1 44%, 1.03 56%, .99 70%, 1);
-
-  --bg: rgba(255, 255, 255, .96);
-  --bg2: rgba(248, 248, 251, .78);
-  --bg3: rgba(242, 241, 247, .82);
-  --bg4: rgba(130, 126, 150, .24);
-  --fg: #1d1a2e; --fg2: #524c6b; --fg3: #8780a2;
-  --line: rgba(30, 24, 56, .08);
-  --edge: rgba(255, 255, 255, .86);
-  --ink: var(--acc); --on-ink: #ffffff;
-  --red: #f04438;
+  --glass: rgba(252, 252, 255, .94);
+  --card: #ffffff;
+  --bg: #ffffff;
+  --bg2: #f3f4f8;
+  --bg3: #eaecf2;
+  --bg4: rgba(28, 30, 42, .22);
+  --fg: #181a24;
+  --fg2: #4b4f63;
+  --fg3: #7c8196;
+  --line: rgba(24, 26, 36, .09);
+  --btn-border: rgba(24, 26, 36, .14);
+  --edge: rgba(24, 26, 36, .12);
+  --shade: 24, 26, 36;
+  --blur: blur(26px) saturate(160%);
+  --spring: cubic-bezier(.2, .8, .2, 1);
+  --red: #e5484d;
   font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   color: var(--fg);
   box-sizing: border-box;
 }
 
-.dsh-root[data-look="mochi"][data-pal="peach"] {
-  --acc: #ff7e6b; --shade: 140, 70, 50;
-  --fg: #33231f; --fg2: #755a52; --fg3: #a88d85;
-}
-.dsh-root[data-look="mochi"][data-pal="cloud"] {
-  --acc: #318eff; --shade: 40, 70, 120;
-  --fg: #1c2434; --fg2: #56627b; --fg3: #8a94a9;
-}
-.dsh-root[data-look="mochi"][data-pal="sesame"] {
-  --acc: #6c63ff; --shade: 48, 44, 72;
-  --fg: #1c1c24; --fg2: #5c5c6b; --fg3: #8f8fa0;
+/* 1. 浅紫 */
+.dsh-root[data-skin="lavender"] {
+  --acc: #7c5cff; --acc-deep: #6241e8;
+  --acc-soft: #f0ecff; --acc-tint: #faf9ff;
+  --acc-line: rgba(124, 92, 255, .28); --acc-glow: rgba(124, 92, 255, .30);
 }
 
-.dsh-root[data-theme="dark"] {
-  --acc-2: color-mix(in srgb, var(--acc) 78%, #ffffff);
-  --acc-deep: color-mix(in srgb, var(--acc) 70%, #ffffff);
-  --acc-soft: color-mix(in srgb, var(--acc) 22%, transparent);
-  --acc-tint: color-mix(in srgb, var(--acc) 10%, transparent);
-  --acc-line: color-mix(in srgb, var(--acc) 32%, transparent);
-  --glass: color-mix(in srgb, var(--acc) 8%, rgba(24, 22, 34, .78));
-  --card: color-mix(in srgb, var(--acc) 6%, rgba(255, 255, 255, .07));
-  --hair: rgba(255, 255, 255, .14);
-  --shade: 0, 0, 0;
-  --bg: rgba(34, 31, 48, .92);
-  --bg2: color-mix(in srgb, var(--acc) 9%, rgba(255, 255, 255, .04));
-  --bg3: color-mix(in srgb, var(--acc) 14%, rgba(255, 255, 255, .08));
-  --bg4: rgba(255, 255, 255, .22);
-  --fg: #f3f1fb; --fg2: #bdb6d6; --fg3: #877fa3;
-  --line: color-mix(in srgb, var(--acc) 18%, rgba(255, 255, 255, .08));
-  --edge: color-mix(in srgb, var(--acc) 30%, rgba(255, 255, 255, .16));
-}
-
-.dsh-root[data-look="harness"] {
-  --r: 0px; --acc: #ea580c;
-  --glass: #fafafa; --card: #ffffff; --hair: #e4e4e7;
-  --bg: #fafafa; --bg2: #f4f4f5; --bg3: #f0f0f2;
-  --fg: #09090b; --fg2: #52525b; --fg3: #71717a;
-}
-
-/* ── 瑞幸 1205 · 素白蓝玻 ── */
-.dsh-root[data-look="luckin-sky"] {
+/* 2. 蓝玻（瑞幸 1205 素白明朗风） */
+.dsh-root[data-skin="sky"] {
   --r: 18px;
-  --acc: #1f74e0; --acc-2: #4a95f5; --acc-deep: #1557b0;
-  --acc-soft: #eaf3ff; --acc-tint: #f5f9ff;
-  --acc-line: rgba(31, 116, 224, .22); --acc-glow: rgba(31, 116, 224, .18);
-  --glass: rgba(250, 250, 251, .97); --card: #ffffff; --hair: #ffffff;
-  --bg: #ffffff; --bg2: #eef0f3; --bg3: #e7ebf0; --bg4: rgba(27, 29, 34, .18);
+  --acc: #1f74e0; --acc-deep: #1557b0;
+  --acc-soft: #e8f2ff; --acc-tint: #f5f9ff;
+  --acc-line: rgba(31, 116, 224, .28); --acc-glow: rgba(31, 116, 224, .28);
+  --glass: rgba(250, 250, 251, .97);
+  --bg2: #eef0f3; --bg3: #e5e8ee;
   --fg: #1b1d22; --fg2: #4a4d55; --fg3: #71757e;
-  --line: rgba(27, 29, 34, .09); --edge: rgba(27, 29, 34, .12);
-  --shade: 27, 29, 34; --blur: blur(22px) saturate(140%);
 }
-.dsh-root[data-look="luckin-sky"][data-theme="dark"] {
-  --glass: rgba(23, 25, 29, .96); --card: #1f2228; --hair: rgba(255, 255, 255, .08);
-  --bg: #1f2228; --bg2: #272b33; --bg3: #2f343e;
-  --fg: #f4f5f7; --fg2: #b9bec9; --fg3: #848a98;
-  --line: rgba(255, 255, 255, .10); --edge: rgba(255, 255, 255, .14);
+
+/* 3. 蜜桃 */
+.dsh-root[data-skin="peach"] {
+  --acc: #e86a58; --acc-deep: #c44a39;
+  --acc-soft: #fff0ed; --acc-tint: #fff9f7;
+  --acc-line: rgba(232, 106, 88, .30); --acc-glow: rgba(232, 106, 88, .30);
+  --glass: rgba(255, 252, 250, .96);
+  --bg2: #f7f0ed; --bg3: #efe5e0;
+  --fg: #2b1f1c; --fg2: #66504a; --fg3: #967c75;
 }
-.dsh-root[data-look="luckin-sky"] .dsh-shell {
-  background: var(--glass);
-  box-shadow: 0 0 0 1px var(--edge), 0 22px 52px -18px rgba(27, 29, 34, .22), 0 4px 12px rgba(27, 29, 34, .06);
+
+/* 4. 青瓷 */
+.dsh-root[data-skin="sage"] {
+  --acc: #1b8a64; --acc-deep: #136b4d;
+  --acc-soft: #e7f6f0; --acc-tint: #f4fbf8;
+  --acc-line: rgba(27, 138, 100, .28); --acc-glow: rgba(27, 138, 100, .28);
+  --glass: rgba(250, 253, 251, .96);
+  --bg2: #edf3f0; --bg3: #e2ebe6;
+  --fg: #16241f; --fg2: #465c54; --fg3: #758c84;
 }
-.dsh-root[data-look="luckin-sky"] .dsh-col-right {
-  background: var(--bg2);
+
+/* 5. 墨黑 */
+.dsh-root[data-skin="ink"] {
+  --r: 12px;
+  --acc: #18181b; --acc-deep: #18181b;
+  --acc-soft: #ededf0; --acc-tint: #f8f8fa;
+  --acc-line: rgba(24, 24, 27, .24); --acc-glow: rgba(24, 24, 27, .22);
+  --glass: rgba(250, 250, 250, .98);
+  --bg2: #f1f1f4; --bg3: #e6e6eb;
+  --fg: #111113; --fg2: #4b4b52; --fg3: #767680;
 }
-.dsh-root[data-look="luckin-sky"] .dsh-card {
-  box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(27, 29, 34, .04);
+
+/* ── 深色模式（置于所有皮肤之后，高优先级确保 5 套皮肤全生效） ── */
+.dsh-root[data-skin][data-theme="dark"] {
+  --glass: rgba(22, 23, 30, .95);
+  --card: #1d1f29;
+  --bg: #1d1f29;
+  --bg2: #252836;
+  --bg3: #2e3244;
+  --bg4: rgba(255, 255, 255, .22);
+  --fg: #f3f4f8;
+  --fg2: #b5bac9;
+  --fg3: #7e8599;
+  --line: rgba(255, 255, 255, .10);
+  --btn-border: rgba(255, 255, 255, .16);
+  --edge: rgba(255, 255, 255, .14);
+  --shade: 0, 0, 0;
+  --acc-tint: rgba(255, 255, 255, .03);
+}
+.dsh-root[data-skin="lavender"][data-theme="dark"] {
+  --acc: #967dff; --acc-deep: #c0b0ff; --acc-soft: rgba(150, 125, 255, .20); --acc-line: rgba(150, 125, 255, .40);
+}
+.dsh-root[data-skin="sky"][data-theme="dark"] {
+  --acc: #4c9aff; --acc-deep: #85bbff; --acc-soft: rgba(76, 154, 255, .20); --acc-line: rgba(76, 154, 255, .40);
+}
+.dsh-root[data-skin="peach"][data-theme="dark"] {
+  --acc: #ff8573; --acc-deep: #ffb0a4; --acc-soft: rgba(255, 133, 115, .20); --acc-line: rgba(255, 133, 115, .40);
+}
+.dsh-root[data-skin="sage"][data-theme="dark"] {
+  --acc: #36b385; --acc-deep: #78d9b4; --acc-soft: rgba(54, 179, 133, .20); --acc-line: rgba(54, 179, 133, .40);
+}
+.dsh-root[data-skin="ink"][data-theme="dark"] {
+  --acc: #f4f4f6; --acc-deep: #ffffff; --on-ink: #141417; --acc-soft: rgba(255, 255, 255, .14); --acc-line: rgba(255, 255, 255, .28);
 }
 
 .dsh-root *, .dsh-root *::before, .dsh-root *::after { box-sizing: border-box; }
@@ -166,31 +180,34 @@
 .dsh-sub { font-size: 11.5px; color: var(--fg3); }
 .dsh-header-actions { display: flex; align-items: center; gap: 6px; cursor: default; }
 
-/* Buttons & Pills */
+/* Buttons & Pills（锐利纯色高亮，彻底去掉 1px 顶部偏离灰边） */
 .dsh-btn {
-  height: 28px; padding: 0 11px; border-radius: 14px; border: 0;
+  height: 28px; padding: 0 11px; border-radius: 14px;
+  border: 1px solid var(--btn-border);
   background: var(--card); color: var(--fg);
-  box-shadow: inset 0 0 0 1px var(--acc-line), 0 1px 2px rgba(var(--shade), .07);
+  box-shadow: none;
   font: inherit; font-size: 12px; font-weight: 500;
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   cursor: pointer; white-space: nowrap; flex: none;
-  transition: transform .35s var(--spring), background .14s, color .14s, box-shadow .14s;
+  transition: background .14s ease, color .14s ease, border-color .14s ease, filter .14s ease, transform .12s ease;
 }
-.dsh-btn:hover { transform: translateY(-1px); background: var(--bg); box-shadow: inset 0 0 0 1px var(--acc), 0 4px 10px -6px var(--acc-glow); }
-.dsh-btn:active { transform: scale(.96); }
+.dsh-btn:hover { background: var(--bg2); border-color: var(--acc-line); }
+.dsh-btn:active { transform: scale(.97); }
 .dsh-btn.primary {
-  background: linear-gradient(180deg, var(--acc-2), var(--acc)); color: var(--on-ink); font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), 0 6px 14px -6px var(--acc);
+  background: var(--acc); color: var(--on-ink); border-color: transparent; font-weight: 600;
+  box-shadow: 0 2px 8px -2px var(--acc-glow);
 }
-.dsh-btn.soft { background: var(--acc-soft); color: var(--acc-deep); box-shadow: inset 0 0 0 1px var(--acc-line); font-weight: 600; }
-.dsh-btn.soft:hover { background: color-mix(in srgb, var(--acc) 20%, transparent); }
-.dsh-btn.ghost { background: transparent; color: var(--fg2); box-shadow: none; padding: 0 8px; }
-.dsh-btn.ghost:hover { background: var(--acc-soft); color: var(--acc-deep); transform: none; box-shadow: none; }
+.dsh-btn.primary:hover { background: var(--acc); filter: brightness(1.07); border-color: transparent; }
+.dsh-btn.soft { background: var(--acc-soft); color: var(--acc-deep); border-color: transparent; font-weight: 600; }
+.dsh-btn.soft:hover { background: var(--acc-soft); filter: brightness(.95); border-color: transparent; }
+.dsh-btn.ghost { background: transparent; color: var(--fg2); border-color: transparent; padding: 0 8px; }
+.dsh-btn.ghost:hover { background: var(--bg2); color: var(--fg); border-color: transparent; }
 .dsh-btn.xs { height: 24px; padding: 0 9px; font-size: 11.5px; border-radius: 12px; }
 .dsh-btn[aria-pressed="true"] {
-  background: linear-gradient(180deg, var(--acc-2), var(--acc)); color: var(--on-ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 10px -5px var(--acc);
+  background: var(--acc); color: var(--on-ink); border-color: transparent; font-weight: 600;
+  box-shadow: 0 2px 8px -2px var(--acc-glow);
 }
+.dsh-btn[aria-pressed="true"]:hover { background: var(--acc); filter: brightness(1.07); }
 
 /* Split Layout */
 .dsh-main {
@@ -202,7 +219,7 @@
 }
 .dsh-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .dsh-col-left { border-right: 1px solid var(--line); }
-.dsh-col-right { background: rgba(250, 250, 253, .38); }
+.dsh-col-right { background: var(--bg2); }
 
 .dsh-col-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -220,18 +237,18 @@
 .dsh-toolbar { display: flex; align-items: center; gap: 6px; padding: 0 15px 9px; flex: none; flex-wrap: wrap; }
 .dsh-tabs {
   display: inline-flex; padding: 2px; border-radius: 13px;
-  background: var(--bg2); box-shadow: inset 0 0 0 1px var(--acc-line); gap: 2px;
+  background: var(--bg2); border: 1px solid var(--line); gap: 2px;
 }
 .dsh-tab {
   border: 0; background: transparent; color: var(--fg2);
   font: inherit; font-size: 12px; font-weight: 500;
-  height: 24px; padding: 0 9px; border-radius: 11px; cursor: pointer;
+  height: 24px; padding: 0 10px; border-radius: 10px; cursor: pointer;
   transition: background .14s, color .14s;
 }
-.dsh-tab:hover { color: var(--acc-deep); }
+.dsh-tab:hover { color: var(--fg); }
 .dsh-tab.active {
-  background: linear-gradient(180deg, var(--acc-2), var(--acc)); color: var(--on-ink); font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .32);
+  background: var(--acc); color: var(--on-ink); font-weight: 600;
+  box-shadow: none;
 }
 .dsh-search {
   flex: 1; min-width: 100px; height: 28px; padding: 0 11px; border-radius: 14px; border: 0;

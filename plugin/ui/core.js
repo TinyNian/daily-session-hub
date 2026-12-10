@@ -69,8 +69,9 @@
 
     const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 920, h: 620 });
     const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
-    const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'host', mode: 'auto' });
-    if (savedSkinPref.preset === 'luckin-red') savedSkinPref.preset = 'host';
+    const VALID_SKINS = new Set(['lavender', 'sky', 'peach', 'sage', 'ink']);
+    const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'lavender', mode: 'auto' });
+    if (!VALID_SKINS.has(savedSkinPref.preset)) savedSkinPref.preset = 'lavender';
 
     const state = {
       open: standalone,
@@ -127,37 +128,12 @@
     }
 
     function applySkin() {
-      const preset = state.skinPref?.preset || 'host';
+      const preset = VALID_SKINS.has(state.skinPref?.preset) ? state.skinPref.preset : 'lavender';
       const modePref = state.skinPref?.mode || 'auto';
       const resolvedTheme = modePref === 'auto' ? (state.skin.theme || 'light') : modePref;
-      if (preset === 'luckin-sky') {
-        root.setAttribute('data-look', 'luckin-sky');
-        root.setAttribute('data-pal', 'default');
-        root.setAttribute('data-theme', resolvedTheme);
-        root.style.removeProperty('--acc');
-      } else if (preset === 'mochi-cloud') {
-        root.setAttribute('data-look', 'mochi');
-        root.setAttribute('data-pal', 'cloud');
-        root.setAttribute('data-theme', resolvedTheme);
-        root.style.removeProperty('--acc');
-      } else if (preset === 'mochi-peach') {
-        root.setAttribute('data-look', 'mochi');
-        root.setAttribute('data-pal', 'peach');
-        root.setAttribute('data-theme', resolvedTheme);
-        root.style.removeProperty('--acc');
-      } else if (preset === 'harness') {
-        root.setAttribute('data-look', 'harness');
-        root.setAttribute('data-pal', 'cloud');
-        root.setAttribute('data-theme', resolvedTheme);
-        root.style.removeProperty('--acc');
-      } else {
-        // host: 严格跟随收件箱与当前客户端皮肤
-        root.setAttribute('data-look', state.skin.look || 'mochi');
-        root.setAttribute('data-pal', state.skin.pal || 'lavender');
-        root.setAttribute('data-theme', resolvedTheme);
-        if (state.skin.accent) root.style.setProperty('--acc', state.skin.accent);
-        else root.style.removeProperty('--acc');
-      }
+      root.setAttribute('data-skin', preset);
+      root.setAttribute('data-theme', resolvedTheme);
+      root.style.removeProperty('--acc');
     }
 
     function computeDefaultDockGeom() {
@@ -629,16 +605,16 @@
                 <button type="button" class="dsh-btn" aria-pressed="${state.settingsOpen ? 'true' : 'false'}" data-action="toggle-settings">外观</button>
                 ${state.settingsOpen ? `
                   <div class="dsh-pop-menu">
-                    <div class="dsh-menu-label">主题风格（对齐收件箱）</div>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'host' ? ' on' : ''}" data-skin-preset="host"><span>跟随收件箱皮肤</span><span class="dsh-swatch" style="background:var(--acc)"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'luckin-sky' ? ' on' : ''}" data-skin-preset="luckin-sky"><span>瑞幸 1205 · 蓝玻</span><span class="dsh-swatch" style="background:#1f74e0"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'mochi-cloud' ? ' on' : ''}" data-skin-preset="mochi-cloud"><span>麻薯云蓝</span><span class="dsh-swatch" style="background:#318eff"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'mochi-peach' ? ' on' : ''}" data-skin-preset="mochi-peach"><span>麻薯蜜桃</span><span class="dsh-swatch" style="background:#ff7e6b"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'harness' ? ' on' : ''}" data-skin-preset="harness"><span>档案极简</span><span class="dsh-swatch" style="background:#18181b"></span></button>
-                    <div class="dsh-menu-label">明暗模式</div>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'auto' ? ' on' : ''}" data-skin-mode="auto"><span>跟随客户端</span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'light' ? ' on' : ''}" data-skin-mode="light"><span>明朗浅色</span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'dark' ? ' on' : ''}" data-skin-mode="dark"><span>夜间深色</span></button>
+                    <div class="dsh-menu-label">皮肤</div>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'lavender' ? ' on' : ''}" data-skin-preset="lavender"><span>浅紫</span><span class="dsh-swatch" style="background:#7c5cff"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'sky' ? ' on' : ''}" data-skin-preset="sky"><span>蓝玻</span><span class="dsh-swatch" style="background:#1f74e0"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'peach' ? ' on' : ''}" data-skin-preset="peach"><span>蜜桃</span><span class="dsh-swatch" style="background:#e86a58"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'sage' ? ' on' : ''}" data-skin-preset="sage"><span>青瓷</span><span class="dsh-swatch" style="background:#1b8a64"></span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'ink' ? ' on' : ''}" data-skin-preset="ink"><span>墨黑</span><span class="dsh-swatch" style="background:#18181b"></span></button>
+                    <div class="dsh-menu-label">明暗</div>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'light' ? ' on' : ''}" data-skin-mode="light"><span>浅色</span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'dark' ? ' on' : ''}" data-skin-mode="dark"><span>深色</span></button>
+                    <button type="button" class="dsh-menu-opt${state.skinPref.mode === 'auto' ? ' on' : ''}" data-skin-mode="auto"><span>自动</span></button>
                   </div>
                 ` : ''}
               </div>
