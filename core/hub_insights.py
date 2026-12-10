@@ -69,6 +69,12 @@ def _extract_bullets(text: str, limit: int = 8) -> list[str]:
     return out
 
 
+def logical_date_str(dt: datetime | None = None) -> str:
+    """Logical work day boundary at 06:00 Beijing time."""
+    cur = dt or datetime.now(BEIJING_TZ)
+    return (cur - timedelta(hours=6)).strftime("%Y-%m-%d")
+
+
 def build_today_brief() -> dict[str, Any]:
     """Read latest Day Open / Day Close handovers, inbox-todos, and active carryovers into one structured brief."""
     ws, focus_dir, handover_dir = _workspace_paths()
@@ -108,7 +114,7 @@ def build_today_brief() -> dict[str, Any]:
         inbox_todos = _extract_bullets(inbox_file.read_text(encoding="utf-8", errors="ignore"), 6)
 
     return {
-        "date": datetime.now(BEIJING_TZ).strftime("%Y-%m-%d"),
+        "date": logical_date_str(),
         "latest_open": latest_open,
         "latest_close": latest_close,
         "inbox_todos": inbox_todos,
@@ -245,7 +251,7 @@ def _scan_local_transcripts(days: int | None) -> list[dict[str, Any]]:
         sessions.append(
             {
                 "id": cid,
-                "date": dt.strftime("%Y-%m-%d"),
+                "date": logical_date_str(dt),
                 "hour": dt.hour,
                 "turns": len(turns),
                 "project": proj,

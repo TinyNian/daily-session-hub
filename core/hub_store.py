@@ -91,8 +91,10 @@ def now_ts() -> int:
 
 
 def today_start_ts() -> int:
+    """Logical day boundary at 06:00 Beijing time (00:00-05:59 still counts as previous day)."""
     now = datetime.now(BEIJING_TZ)
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    logical = now - timedelta(hours=6)
+    start = logical.replace(hour=6, minute=0, second=0, microsecond=0)
     return int(start.timestamp())
 
 

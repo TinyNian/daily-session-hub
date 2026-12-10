@@ -33,8 +33,9 @@
     if (!iso) return false;
     const ms = Date.parse(String(iso));
     if (!ms || Number.isNaN(ms)) return false;
-    const d = new Date(ms);
-    const now = new Date();
+    const SHIFT = 6 * 3600 * 1000; // 凌晨 06:00 作为自然日分界线
+    const d = new Date(ms - SHIFT);
+    const now = new Date(Date.now() - SHIFT);
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   }
 
