@@ -343,11 +343,18 @@
     function renderBriefColumn() {
       const b = state.todayBrief || {};
       const routines = state.sessions.filter((s) => s.is_routine && !s.archived);
+      const inboxTodos = Array.isArray(b.inbox_todos) ? b.inbox_todos : [];
+      const handoffs = Array.isArray(b.handoffs) ? b.handoffs : [];
+      const recentSessions = Array.isArray(b.recent_sessions) ? b.recent_sessions : [];
+      const summaryLines = Array.isArray(b.summary_lines) ? b.summary_lines : [];
       const openCarries = state.carryovers.filter((c) => !c.done);
+      const openInbox = inboxTodos.filter((t) => !t.done);
+      const totalOpen = openCarries.length + openInbox.length;
+
       return `
         ${renderLeftNavBar()}
         <div class="dsh-toolbar">
-          <span class="dsh-time">${esc(b.date || '今日')} · 待办 ${openCarries.length} 项</span>
+          <span class="dsh-time">${esc(b.date || '今日')} · 共 ${totalOpen} 项待办</span>
           <div class="dsh-action-group" style="margin-left:auto;">
             ${state.carryovers.length > 0 ? `<button type="button" class="dsh-btn xs ghost" data-action="carry-toggle-all">${openCarries.length > 0 ? '全选完成' : '取消全选'}</button>` : ''}
             <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="open" ${state.briefLoading ? 'disabled' : ''}>${state.briefLoading ? '更新中…' : '更新早盘'}</button>
@@ -355,6 +362,16 @@
           </div>
         </div>
         <div class="dsh-scroll">
+          ${summaryLines.length ? `
+            <article class="dsh-card">
+              <div class="dsh-session-top">
+                <span class="dsh-session-title">今天的情况</span>
+                <span class="dsh-time">按凌晨 6 点切日</span>
+              </div>
+              <div class="dsh-idea-body">${summaryLines.map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+            </article>
+          ` : ''}
+
           ${routines.length > 0 ? `
             <article class="dsh-card">
               <div class="dsh-session-top">
@@ -364,16 +381,26 @@
                 </div>
                 <button type="button" class="dsh-btn xs primary" data-action="consolidate-routines">一键清理</button>
               </div>
-              <div class="dsh-idea-body">要点已同步到下方卡片，清理后会把它们从左侧会话列表归档，只保留你的主线任务。</div>
+              <div class="dsh-idea-body">要点已经汇总在这里，点一下可以把它们从左侧对话列表归档掉。</div>
             </article>
           ` : ''}
 
           <article class="dsh-card">
             <div class="dsh-session-top">
-              <span class="dsh-session-title">今日待办</span>
-              <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">同步待办</button>
+              <span class="dsh-session-title">今日待办（工作间 + 收件箱）</span>
+              <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">刷新同步</button>
             </div>
-            ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">今天暂无待办，可在下方直接添加。</div>' : state.carryovers.slice(0, 8).map((c) => `
+            ${inboxTodos.map((t) => `
+              <div class="dsh-todo-row${t.done ? ' done' : ''}">
+                <input type="checkbox" ${t.done ? 'checked' : ''} data-action="inbox-todo-toggle" data-id="${esc(t.uid)}" />
+                <div class="dsh-carry-text">
+                  <div><span class="dsh-tag" style="margin-right:5px;">收件箱</span>${esc(t.title)}</div>
+                  <div class="dsh-carry-meta">${esc(t.context)}</div>
+                </div>
+                <button type="button" class="dsh-btn xs soft" data-action="inbox-todo-start" data-id="${esc(t.uid)}">开始做</button>
+              </div>
+            `).join('')}
+            ${state.carryovers.slice(0, 8).map((c) => `
               <div class="dsh-todo-row${c.done ? ' done' : ''}">
                 <input type="checkbox" ${c.done ? 'checked' : ''} data-action="carry-toggle" data-id="${esc(c.id)}" />
                 <div class="dsh-carry-text">
@@ -383,26 +410,43 @@
                 <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开始做</button>
               </div>
             `).join('')}
+            ${inboxTodos.length === 0 && state.carryovers.length === 0 ? '<div class="dsh-carry-meta">今天暂无待办，可在下方直接添加。</div>' : ''}
             <input class="dsh-search" type="text" placeholder="加一条今天要做的事，回车添加…" data-input="carry-new" />
           </article>
 
-          ${b.latest_open ? `
+          ${handoffs.length ? `
             <article class="dsh-card">
               <div class="dsh-session-top">
-                <span class="dsh-session-title">早盘摘要</span>
-                <span class="dsh-time">${esc(b.latest_open.updated_at)}</span>
+                <span class="dsh-session-title">今天要接上的 Handoff</span>
+                <span class="dsh-time">${handoffs.length} 条</span>
               </div>
-              ${(b.latest_open.highlights || []).length ? `<ul class="dsh-brief-list">${b.latest_open.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : `<div class="dsh-idea-body">${esc(b.latest_open.preview)}</div>`}
+              ${handoffs.map((h, idx) => `
+                <div class="dsh-todo-row">
+                  <div class="dsh-carry-text">
+                    <div>${esc(h.title)}</div>
+                    <div class="dsh-carry-meta">来自 ${esc(h.source)}</div>
+                  </div>
+                  <button type="button" class="dsh-btn xs soft" data-action="handoff-start" data-idx="${idx}">接续做</button>
+                </div>
+              `).join('')}
             </article>
           ` : ''}
 
-          ${b.latest_close ? `
+          ${recentSessions.length ? `
             <article class="dsh-card">
               <div class="dsh-session-top">
-                <span class="dsh-session-title">晚盘摘要</span>
-                <span class="dsh-time">${esc(b.latest_close.updated_at)}</span>
+                <span class="dsh-session-title">昨天遗留的进行中对话</span>
+                <span class="dsh-time">${recentSessions.length} 个</span>
               </div>
-              ${(b.latest_close.highlights || []).length ? `<ul class="dsh-brief-list">${b.latest_close.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : `<div class="dsh-idea-body">${esc(b.latest_close.preview)}</div>`}
+              ${recentSessions.map((s) => `
+                <div class="dsh-todo-row">
+                  <div class="dsh-carry-text">
+                    <div>${esc(s.origin)}</div>
+                    <div class="dsh-carry-meta">${esc(s.project)} · ${s.turns} 轮 · 最新：${esc(s.latest)}</div>
+                  </div>
+                  <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">接着聊</button>
+                </div>
+              `).join('')}
             </article>
           ` : ''}
         </div>
@@ -1042,6 +1086,34 @@
         if (action === 'carry-toggle') {
           const item = state.carryovers.find((c) => c.id === id);
           if (item) { await rpc('carryover_update', { id, done: !item.done }); await refreshAll(); }
+          return;
+        }
+        if (action === 'inbox-todo-toggle') {
+          const item = (state.todayBrief?.inbox_todos || []).find((t) => t.uid === id);
+          if (item) {
+            const res = await rpc('inbox_todo_done', { uid: id, done: !item.done });
+            if (res?.ok) {
+              showToast(item.done ? '已恢复收件箱待办' : '已同步标记收件箱待办完成');
+              await refreshAll();
+            } else showToast(res?.error || '同步收件箱失败');
+          }
+          return;
+        }
+        if (action === 'inbox-todo-start') {
+          const item = (state.todayBrief?.inbox_todos || []).find((t) => t.uid === id);
+          if (item) {
+            const prompt = `处理来自收件箱的待办：${item.title}\n来源：${item.context}\n请先核对相关背景并给出推进方案。`;
+            await launchNewSession({ title: item.title.slice(0, 18), prompt });
+          }
+          return;
+        }
+        if (action === 'handoff-start') {
+          const idx = Number(target.dataset.idx);
+          const item = (state.todayBrief?.handoffs || [])[idx];
+          if (item) {
+            const prompt = `接续推进今天的交接事项（Handoff）：${item.title}\n来源文件：${item.source}\n请先读一下对应交接背景再开始处理。`;
+            await launchNewSession({ title: item.title.slice(0, 18), prompt });
+          }
           return;
         }
         if (action === 'carry-start') {

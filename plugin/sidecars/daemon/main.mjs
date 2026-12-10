@@ -242,6 +242,8 @@ async function handleRpc(action, payload = {}) {
       return callCore('GET', '/api/insights', { period: payload.period || '7d', force: payload.force ? '1' : '0' });
     case 'insight_to_issue':
       return callCore('POST', '/api/insights/to-issue', null, payload);
+    case 'inbox_todo_done':
+      return callCore('POST', '/api/inbox-todos/done', null, payload);
     case 'notes_list': {
       const res = await callCore('GET', '/api/notes', { status: payload.status || 'all', q: payload.q || '' });
       if (res?.ok && res.counts) lastCounts = res.counts;

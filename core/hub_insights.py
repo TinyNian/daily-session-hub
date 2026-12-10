@@ -75,8 +75,143 @@ def logical_date_str(dt: datetime | None = None) -> str:
     return (cur - timedelta(hours=6)).strftime("%Y-%m-%d")
 
 
+def _no_proxy_opener():
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _read_tiny_inbox_api() -> dict[str, Any] | None:
+    p = Path.home() / ".agent-inbox/api.json"
+    if not p.exists():
+        return None
+    try:
+        info = json.loads(p.read_text(encoding="utf-8"))
+        if info.get("port") and info.get("token"):
+            return info
+    except Exception:
+        pass
+    return None
+
+
+def fetch_tiny_inbox_todos() -> list[dict[str, Any]]:
+    """Read live todos from local Tiny Inbox API (non-blocking, empty list if offline)."""
+    info = _read_tiny_inbox_api()
+    if not info:
+        return []
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{info['port']}/api/today?period=week",
+            headers={"X-Inbox-Token": str(info["token"])},
+        )
+        data = json.loads(_no_proxy_opener().open(req, timeout=4).read())
+        out: list[dict[str, Any]] = []
+        for t in data.get("todos") or []:
+            uid = str(t.get("uid") or "")
+            title = str(t.get("title") or t.get("task") or t.get("text") or "").strip()
+            if not uid or not title:
+                continue
+            sender = str(t.get("sender") or "")
+            thread = str(t.get("thread_title") or "")
+            ctx_parts = [x for x in (thread, sender) if x]
+            out.append(
+                {
+                    "uid": uid,
+                    "title": title[:120],
+                    "context": "收件箱 · " + " · ".join(ctx_parts) if ctx_parts else "来源：收件箱",
+                    "done": bool(t.get("done")),
+                    "source": "tiny-inbox",
+                }
+            )
+        return out
+    except Exception:
+        return []
+
+
+def toggle_tiny_inbox_todo(uid: str, done: bool) -> dict[str, Any]:
+    """Sync todo done state back to local Tiny Inbox API."""
+    info = _read_tiny_inbox_api()
+    if not info:
+        return {"ok": False, "error": "未检测到运行中的 Tiny Inbox"}
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{info['port']}/api/todos/done",
+            data=json.dumps({"uids": [uid], "done": bool(done)}).encode("utf-8"),
+            headers={"X-Inbox-Token": str(info["token"]), "Content-Type": "application/json"},
+            method="POST",
+        )
+        res = json.loads(_no_proxy_opener().open(req, timeout=5).read())
+        return {"ok": bool(res.get("ok", True)), "result": res}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def _scan_handoffs() -> list[dict[str, str]]:
+    """Scan recent handoff / 交接 files in 00_专注区 for items meant for today."""
+    _, focus_dir, handover_dir = _workspace_paths()
+    items: list[dict[str, str]] = []
+    seen: set[str] = set()
+    cutoff = time.time() - 5 * 86400
+
+    candidates: list[Path] = []
+    if focus_dir.exists():
+        for p in focus_dir.glob("*.md"):
+            if p.stat().st_mtime >= cutoff and any(
+                k in p.name.lower() for k in ("handoff", "交接", "待讨论", "待办", "备忘")
+            ):
+                candidates.append(p)
+    if handover_dir.exists():
+        candidates.extend(
+            sorted(handover_dir.glob("*.md"), key=lambda x: x.stat().st_mtime, reverse=True)[:2]
+        )
+
+    for fp in candidates:
+        try:
+            text = fp.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            s = line.strip()
+            if not s or not re.match(r"^[-*]\s+", s):
+                continue
+            cleaned = re.sub(r"^[-*]\s*(?:\[\s\]\s*)?", "", s)
+            cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", cleaned)
+            cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned).strip()
+            if len(cleaned) < 5 or cleaned in seen:
+                continue
+            if any(kw in cleaned.lower() for kw in ("handoff", "今天", "今日", "明天", "待", "确认", "交接", "推进", "跟进")):
+                seen.add(cleaned)
+                items.append({"title": cleaned[:100], "source": fp.name})
+                if len(items) >= 6:
+                    return items
+    return items
+
+
+def _scan_yesterday_sessions() -> list[dict[str, Any]]:
+    """Find non-routine sessions from yesterday (or last 36h) that likely still need follow-up."""
+    today_d = logical_date_str()
+    yest_d = logical_date_str(datetime.now(BEIJING_TZ) - timedelta(days=1))
+    scanned = _scan_local_transcripts(days=3)
+    out: list[dict[str, Any]] = []
+    for s in scanned:
+        if s["is_routine"]:
+            continue
+        if s["date"] in (yest_d, today_d) and s["turns"] >= 2:
+            out.append(
+                {
+                    "id": s["id"],
+                    "date": s["date"],
+                    "project": s["project"],
+                    "origin": s["origin"],
+                    "latest": s["latest"],
+                    "turns": s["turns"],
+                }
+            )
+            if len(out) >= 5:
+                break
+    return out
+
+
 def build_today_brief() -> dict[str, Any]:
-    """Read latest Day Open / Day Close handovers, inbox-todos, and active carryovers into one structured brief."""
+    """Build a human-friendly morning/daily launch brief with Tiny Inbox todos, handoffs, and carryover sessions."""
     ws, focus_dir, handover_dir = _workspace_paths()
     latest_open: dict[str, Any] | None = None
     latest_close: dict[str, Any] | None = None
@@ -91,33 +226,54 @@ def build_today_brief() -> dict[str, Any]:
                 "file": name,
                 "path": str(fp),
                 "updated_at": mtime,
-                "highlights": _extract_bullets(content, 6),
-                "preview": hub_store._clean_snippet(content, 240),
+                "highlights": _extract_bullets(content, 5),
+                "preview": hub_store._clean_snippet(content, 200),
             }
             if ("open" in name.lower() or "早盘" in name) and latest_open is None:
                 latest_open = entry
             elif ("close" in name.lower() or "晚盘" in name) and latest_close is None:
                 latest_close = entry
-            elif latest_open is None:
-                latest_open = entry
             if latest_open and latest_close:
                 break
 
-    # Sync carryovers automatically from 每日交接 + _本周.md + inbox-todos.md
     sync_res = sync_carryovers_deep()
     carryovers = hub_store.list_carryovers(include_done=True)
+    inbox_todos = fetch_tiny_inbox_todos()
+    handoffs = _scan_handoffs()
+    recent_sessions = _scan_yesterday_sessions()
 
-    # Read inbox-todos.md quick items
-    inbox_todos: list[str] = []
-    inbox_file = focus_dir / "inbox-todos.md"
-    if inbox_file.exists():
-        inbox_todos = _extract_bullets(inbox_file.read_text(encoding="utf-8", errors="ignore"), 6)
+    open_local = [c for c in carryovers if not c.get("done")]
+    open_inbox = [t for t in inbox_todos if not t.get("done")]
+
+    # Build plain-spoken human summary lines
+    summary_lines: list[str] = []
+    if recent_sessions:
+        tops = "、".join(f"「{s['origin'][:14]}」" for s in recent_sessions[:2])
+        summary_lines.append(f"最近还有 {len(recent_sessions)} 个在推进中的对话，主要围绕 {tops}。")
+    else:
+        summary_lines.append("昨天没有积压未收尾的对话，今天可以轻装起步。")
+
+    if handoffs:
+        summary_lines.append(f"有 {len(handoffs)} 条交接（Handoff）提醒今天跟进，重点是「{handoffs[0]['title'][:24]}」。")
+
+    if open_inbox or open_local:
+        parts = []
+        if open_inbox:
+            parts.append(f"收件箱待办 {len(open_inbox)} 条")
+        if open_local:
+            parts.append(f"工作间待办 {len(open_local)} 条")
+        summary_lines.append(f"当前待办共 {len(open_inbox) + len(open_local)} 条（{' + '.join(parts)}），勾选收件箱待办会双向同步。")
+    else:
+        summary_lines.append("收件箱和工作间目前都没有未完成待办。")
 
     return {
         "date": logical_date_str(),
+        "summary_lines": summary_lines,
+        "inbox_todos": inbox_todos,
+        "handoffs": handoffs,
+        "recent_sessions": recent_sessions,
         "latest_open": latest_open,
         "latest_close": latest_close,
-        "inbox_todos": inbox_todos,
         "carryovers": carryovers,
         "sync": sync_res,
         "counts": hub_store.get_counts(),

@@ -286,6 +286,15 @@ def make_handler(token: str, sandbox: bool = False):
                 self._send_json(res)
                 return
 
+            if path == "/api/inbox-todos/done":
+                uid = str(body.get("uid") or "").strip()
+                if not uid:
+                    self._send_json({"ok": False, "error": "缺少 uid"}, 400)
+                    return
+                res = hub_insights.toggle_tiny_inbox_todo(uid=uid, done=bool(body.get("done", True)))
+                self._send_json(res)
+                return
+
             if path == "/api/sessions/enrich":
                 convs = body.get("conversations")
                 if not isinstance(convs, list):
