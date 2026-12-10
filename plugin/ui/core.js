@@ -93,6 +93,7 @@
       openCardMenuId: '',
       selectMode: false,
       selectedIds: [],
+      suppressClickUntil: 0,
       handoffModalOpen: false,
       handoffFocus: '',
       handoffTitle: '',
@@ -587,11 +588,11 @@
         </div>
 
         ${state.selectMode ? `
-          <div class="dsh-select-bar">
-            <span class="dsh-time" style="color:var(--fg);font-weight:600;">${selCount > 0 ? `已选 ${selCount} 个任务` : '点选要汇总的任务'}</span>
+          <div class="dsh-select-bar" data-select-bar>
+            <span class="dsh-time" data-select-count style="color:var(--fg);font-weight:600;">${selCount > 0 ? `已选 ${selCount} 个任务` : '点选要汇总的任务'}</span>
             <div class="dsh-action-group">
               <button type="button" class="dsh-btn xs ghost" data-action="session-clear-select">取消</button>
-              <button type="button" class="dsh-btn xs primary" data-action="handoff-open" ${selCount === 0 ? 'disabled' : ''}>汇总 Handoff</button>
+              <button type="button" class="dsh-btn xs primary" data-action="handoff-open" data-handoff-btn ${selCount === 0 ? 'disabled' : ''}>汇总 Handoff</button>
             </div>
           </div>
         ` : ''}
@@ -979,6 +980,11 @@
       bindDragAndResize();
 
       root.onclick = async (e) => {
+        if (Date.now() < state.suppressClickUntil) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         const target = e.target.closest('[data-action], [data-skin-preset], [data-skin-mode], [data-left-view], [data-insight-period], [data-session-filter], [data-note-filter]');
         if (!target) {
           if ((state.settingsOpen || state.openCardMenuId) && !e.target.closest('.dsh-menu-wrap')) {
@@ -1210,13 +1216,31 @@
         if (action === 'session-toggle-select') {
           e.stopPropagation();
           if (!id) return;
-          if (state.selectedIds.includes(id)) {
-            state.selectedIds = state.selectedIds.filter((x) => x !== id);
-            if (!state.selectedIds.length) state.handoffModalOpen = false;
-          } else {
+          const idx = state.selectedIds.indexOf(id);
+          const nowSelected = idx === -1;
+          if (nowSelected) {
             state.selectedIds = state.selectedIds.concat([id]);
+          } else {
+            state.selectedIds = state.selectedIds.filter((x) => x !== id);
           }
-          render();
+          // 若当前在汇总确认页里移除，走完整重绘；在任务列表页走零重绘原地切换，0ms 瞬时响应
+          if (state.handoffModalOpen) {
+            if (!state.selectedIds.length) state.handoffModalOpen = false;
+            render();
+            return;
+          }
+          const cardEl = root.querySelector(`[data-session-card="${CSS.escape(id)}"]`);
+          if (cardEl) {
+            cardEl.classList.toggle('selected', nowSelected);
+            const chkEl = cardEl.querySelector('.dsh-circle-chk');
+            if (chkEl) chkEl.classList.toggle('on', nowSelected);
+          }
+          const cntEl = root.querySelector('[data-select-count]');
+          if (cntEl) {
+            cntEl.textContent = state.selectedIds.length > 0 ? `已选 ${state.selectedIds.length} 个任务` : '点选要汇总的任务';
+          }
+          const btnEl = root.querySelector('[data-handoff-btn]');
+          if (btnEl) btnEl.disabled = state.selectedIds.length === 0;
           return;
         }
         if (action === 'session-clear-select') {
@@ -1441,7 +1465,6 @@
       };
 
       // 长按任意会话卡片（420ms）自动激活多选模式
-      let suppressNextClick = false;
       root.querySelectorAll('[data-session-card]').forEach((card) => {
         if (state.selectMode) return;
         let timer = null;
@@ -1459,7 +1482,7 @@
           timer = setTimeout(() => {
             timer = null;
             card.classList.remove('pressing');
-            suppressNextClick = true;
+            state.suppressClickUntil = Date.now() + 320;
             const cid = card.dataset.sessionCard;
             state.selectMode = true;
             if (cid && !state.selectedIds.includes(cid)) {
@@ -1467,7 +1490,6 @@
             }
             render();
             showToast('已进入多选模式，继续点选或点「汇总 Handoff」');
-            setTimeout(() => { suppressNextClick = false; }, 260);
           }, 420);
         };
         card.onpointermove = (e) => {
@@ -1477,11 +1499,6 @@
         card.onpointerleave = cancel;
         card.onpointercancel = cancel;
       });
-      const origOnClick = root.onclick;
-      root.onclick = async (e) => {
-        if (suppressNextClick) { e.preventDefault(); e.stopPropagation(); return; }
-        return origOnClick(e);
-      };
 
       const sSearch = root.querySelector('[data-input="session-search"]');
       if (sSearch) {
