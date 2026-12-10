@@ -601,10 +601,10 @@ def generate_chinese_title(conv: dict[str, Any]) -> dict[str, Any]:
                 [
                     agy_bin,
                     "--model",
-                    "flash_lite",
+                    "gemini-4-hydrogen-low",
                     "--disable-slash-commands",
                     "--print-timeout",
-                    "22s",
+                    "25s",
                     "--output-format",
                     "text",
                     "-p",
