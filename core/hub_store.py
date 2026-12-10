@@ -558,6 +558,85 @@ def build_session_detail(conv: dict[str, Any]) -> dict[str, Any]:
     return base
 
 
+def generate_chinese_title(conv: dict[str, Any]) -> dict[str, Any]:
+    """Use local lightweight LLM (agy flash_lite) to generate a concise Chinese session title."""
+    import shutil
+    import subprocess
+
+    detail = build_session_detail(conv)
+    cid = detail["id"]
+    cur_title = detail.get("exact_title") or detail.get("title") or ""
+    timeline = detail.get("timeline") or []
+    proj = detail.get("project_label") or ""
+
+    # Build compact context for the LLM
+    lines = []
+    if proj:
+        lines.append(f"可能关联项目：{proj}")
+    if cur_title:
+        lines.append(f"当前原标题：{cur_title}")
+    if detail.get("summary"):
+        lines.append(f"系统摘要：{detail['summary']}")
+    if timeline:
+        lines.append("对话脉络：")
+        for node in timeline:
+            lines.append(f"- [{node['stage']}] {node['text']}")
+    context = "\n".join(lines).strip() or "未提供对话内容"
+
+    prompt = (
+        "请根据下面这段对话的任务起手和最新走向，起一个简短、直白的中文会话标题。\n"
+        "严格要求：\n"
+        "1. 6到14个汉字，不要英文标题，不要引号、书名号、序号或句号；\n"
+        "2. 像人话一样直接说明在做什么事，如果话题有延展优先反映核心主线和最新走向；\n"
+        "3. 只输出标题本身，不要任何解释或前缀。\n\n"
+        f"{context}"
+    )
+
+    title = ""
+    used_llm = False
+    agy_bin = shutil.which("agy") or str(Path.home() / ".local/bin/agy")
+    if Path(agy_bin).exists():
+        try:
+            proc = subprocess.run(
+                [
+                    agy_bin,
+                    "--model",
+                    "flash_lite",
+                    "--disable-slash-commands",
+                    "--print-timeout",
+                    "22s",
+                    "--output-format",
+                    "text",
+                    "-p",
+                    prompt,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=26,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                raw = proc.stdout.strip().splitlines()
+                cand = ""
+                for line in raw:
+                    s = line.strip().strip("「」『』\"'《》【】*#-• ").rstrip("。.,!！?？")
+                    if s and len(s) >= 2:
+                        cand = s
+                        break
+                if cand:
+                    title = cand[:18]
+                    used_llm = True
+        except Exception:
+            pass
+
+    if not title:
+        # Clean local fallback if LLM timed out
+        fallback = detail.get("suggested_title") or detail.get("current_direction") or detail.get("origin_topic") or cur_title or "日常任务对话"
+        title = _clean_snippet(fallback, 16).rstrip("…")
+
+    upsert_session_meta(cid, {"suggested_title": title})
+    return {"title": title, "used_llm": used_llm}
+
+
 def upsert_session_meta(conversation_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     init_db()
     ts = now_ts()

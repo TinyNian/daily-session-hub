@@ -83,6 +83,7 @@
       detailLoading: false,
       renamingInDetail: false,
       renameDraft: '',
+      autoRenamingId: '',
       noteFilter: 'active',
       noteQuery: '',
       carryOpen: false,
@@ -366,6 +367,14 @@
                 <div class="dsh-two-lines">
                   <div class="dsh-line-row"><span class="dsh-line-k">起点</span><span class="dsh-line-v">${esc(origin)}</span></div>
                   <div class="dsh-line-row"><span class="dsh-line-k now">走向</span><span class="dsh-line-v">${esc(nowDir)}</span></div>
+                </div>
+                <div class="dsh-card-actions">
+                  <div class="dsh-action-group">
+                    <button type="button" class="dsh-btn xs soft" data-action="session-auto-rename" data-id="${esc(s.id)}" ${state.autoRenamingId === s.id ? 'disabled' : ''}>${state.autoRenamingId === s.id ? '命名中…' : '自动命名'}</button>
+                    <button type="button" class="dsh-btn xs ghost" data-action="session-pin" data-id="${esc(s.id)}">${s.pinned ? '取消置顶' : '置顶'}</button>
+                    <button type="button" class="dsh-btn xs ghost" data-action="session-archive" data-id="${esc(s.id)}">归档</button>
+                  </div>
+                  <span class="dsh-time">点卡片看详情</span>
                 </div>
               </article>
             `;
@@ -684,6 +693,47 @@
         if (action === 'open-conv') {
           e.stopPropagation();
           if (id && typeof onNavigate === 'function') onNavigate(id);
+          return;
+        }
+        if (action === 'session-pin') {
+          e.stopPropagation();
+          const s = state.sessions.find((x) => x.id === id);
+          if (!s) return;
+          const res = await rpc('session_pin', { conversation_id: id, pinned: !s.pinned });
+          if (res?.ok) {
+            showToast(s.pinned ? '已取消置顶' : '已置顶该会话');
+            await refreshAll();
+          } else showToast(res?.error || '置顶操作失败');
+          return;
+        }
+        if (action === 'session-archive') {
+          e.stopPropagation();
+          const res = await rpc('session_archive', { conversation_id: id, archived: true });
+          if (res?.ok) {
+            if (state.selectedSessionId === id) {
+              state.selectedSessionId = '';
+              state.selectedDetail = null;
+            }
+            showToast('已归档该会话');
+            await refreshAll();
+          } else showToast(res?.error || '归档失败');
+          return;
+        }
+        if (action === 'session-auto-rename') {
+          e.stopPropagation();
+          if (!id || state.autoRenamingId) return;
+          state.autoRenamingId = id;
+          render();
+          showToast('正在用模型生成中文标题…');
+          const res = await rpc('session_auto_rename', { conversation_id: id });
+          state.autoRenamingId = '';
+          if (res?.ok && res.title) {
+            showToast(`已重命名为：${res.title}`);
+            await refreshAll();
+          } else {
+            showToast(res?.error || '自动命名失败');
+            render();
+          }
           return;
         }
         if (action === 'sync-carry') {

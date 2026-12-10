@@ -133,6 +133,27 @@ async function pinConversation({ conversation_id, pinned }) {
   return res.ok ? { ok: true } : res;
 }
 
+async function archiveConversation({ conversation_id, archived = true }) {
+  if (!conversation_id) return { ok: false, error: '缺少会话 ID' };
+  const res = await callConversationService('UpdateConversation', {
+    conversationId: String(conversation_id),
+    annotations: { archived: Boolean(archived) },
+  });
+  return res.ok ? { ok: true } : res;
+}
+
+async function autoRenameConversation({ conversation_id }) {
+  if (!conversation_id) return { ok: false, error: '缺少会话 ID' };
+  const getRes = await callConversationService('GetConversation', { conversationId: String(conversation_id) });
+  if (!getRes.ok) return getRes;
+  const conv = getRes.data?.conversation || getRes.data || { id: String(conversation_id) };
+  const gen = await callCore('POST', '/api/sessions/auto-title', null, { conversation: conv });
+  if (!gen?.ok || !gen.title) return { ok: false, error: gen?.error || '生成中文标题失败' };
+  const upd = await renameConversation({ conversation_id, title: gen.title });
+  if (!upd.ok) return upd;
+  return { ok: true, title: gen.title, used_llm: Boolean(gen.used_llm) };
+}
+
 async function createAntigravityConversation({ title, prompt }) {
   const projectId = process.env.ANTIGRAVITY_PROJECT_ID || '';
   const reqBody = {
@@ -196,6 +217,10 @@ async function handleRpc(action, payload = {}) {
       return renameConversation(payload);
     case 'session_pin':
       return pinConversation(payload);
+    case 'session_archive':
+      return archiveConversation(payload);
+    case 'session_auto_rename':
+      return autoRenameConversation(payload);
     case 'notes_list': {
       const res = await callCore('GET', '/api/notes', { status: payload.status || 'all', q: payload.q || '' });
       if (res?.ok && res.counts) lastCounts = res.counts;
