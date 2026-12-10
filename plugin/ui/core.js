@@ -667,6 +667,12 @@
 
             <div class="dsh-splitter" data-splitter ${state.geom.rightCollapsed ? 'hidden' : ''} title="拖动调整左右分栏宽度"></div>
 
+            <button type="button" class="dsh-right-rail" data-action="toggle-right-col" ${state.geom.rightCollapsed ? '' : 'hidden'} title="展开思维行囊">
+              <span class="dsh-rail-arrow">‹</span>
+              <span class="dsh-rail-text">思维行囊</span>
+              ${activeNotesCount ? `<span class="dsh-pill-count">${activeNotesCount}</span>` : ''}
+            </button>
+
             <section class="dsh-col dsh-col-right" data-right-col ${state.geom.rightCollapsed ? 'hidden' : ''} style="width:${clamp(Number(state.geom.rightW) || 350, 250, 560)}px;">
               <div class="dsh-col-head">
                 <div class="dsh-col-title">

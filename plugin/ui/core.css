@@ -193,6 +193,22 @@
 }
 .dsh-splitter[hidden] { display: none !important; }
 .dsh-shell.splitting { user-select: none; }
+
+/* 右栏收起后的常驻极简展开条 */
+.dsh-right-rail {
+  width: 36px; flex: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 8px; padding: 14px 0;
+  border: 0; border-left: 1px solid var(--line);
+  background: var(--bg2); color: var(--fg2);
+  cursor: pointer; transition: background .14s, color .14s;
+}
+.dsh-right-rail:hover { background: var(--bg3); color: var(--fg); }
+.dsh-right-rail[hidden] { display: none !important; }
+.dsh-rail-text {
+  writing-mode: vertical-rl; font-size: 12px; font-weight: 600; letter-spacing: .12em;
+}
+.dsh-rail-arrow { font-size: 14px; line-height: 1; font-weight: 700; }
 @media (max-width: 720px) {
   .dsh-main { flex-direction: column; overflow-y: auto; }
   .dsh-col-right { width: 100% !important; }
