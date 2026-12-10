@@ -808,11 +808,10 @@
                 <textarea placeholder="随手记一条灵感、常用话术或临时片段…（⌘+Enter 存入）" data-input="note-content"></textarea>
                 <div class="dsh-composer-foot">
                   <div class="dsh-tag-picker">
-                    <input class="dsh-tag-input" type="text" value="${esc(state.noteDraftTag)}" placeholder="选或新建标签" data-input="note-tag" />
-                    <button type="button" class="dsh-btn xs ghost" data-action="tag-drop-toggle" title="选择已有标签">▾</button>
+                    <input class="dsh-tag-input" type="text" value="${esc(state.noteDraftTag)}" placeholder="标签" data-input="note-tag" />
                     ${state.tagDropOpen ? `
                       <div class="dsh-tag-drop">
-                        ${knownTags().length === 0 ? '<span class="dsh-carry-meta" style="padding:2px 4px;">暂无历史标签，直接输入即可新建</span>' : knownTags().map((tg) => `
+                        ${knownTags().length === 0 ? '<span class="dsh-carry-meta" style="padding:2px 4px;">输入新标签并存入</span>' : knownTags().map((tg) => `
                           <button type="button" class="dsh-tag-pick-btn" style="${getTagStyle(tg)}" data-action="tag-pick" data-tag="${esc(tg)}">${esc(tg)}</button>
                         `).join('')}
                         ${state.noteDraftTag ? '<button type="button" class="dsh-tag-pick-btn" style="background:var(--bg2);color:var(--fg2);" data-action="tag-pick" data-tag="">清空</button>' : ''}
@@ -1589,6 +1588,23 @@
       }
       const noteTagInp = root.querySelector('[data-input="note-tag"]');
       if (noteTagInp) {
+        noteTagInp.onfocus = () => {
+          if (!state.tagDropOpen) {
+            state.tagDropOpen = true;
+            render();
+            const el = root.querySelector('[data-input="note-tag"]');
+            if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+          }
+        };
+        noteTagInp.onclick = (e) => {
+          e.stopPropagation();
+          if (!state.tagDropOpen) {
+            state.tagDropOpen = true;
+            render();
+            const el = root.querySelector('[data-input="note-tag"]');
+            if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+          }
+        };
         noteTagInp.oninput = (e) => { state.noteDraftTag = e.target.value; };
       }
       const noteTa = root.querySelector('[data-input="note-content"]');
