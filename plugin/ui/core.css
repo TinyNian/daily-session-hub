@@ -404,6 +404,15 @@
 .dsh-kpi-val.acc { color: var(--acc-deep); }
 .dsh-kpi-lbl { font-size: 11px; color: var(--fg3); }
 
+/* 今日待办行（统一融在 .dsh-card 内，不另起灰盒） */
+.dsh-todo-row {
+  display: flex; align-items: center; gap: 8px; padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.dsh-todo-row:first-of-type { border-top: 0; padding-top: 2px; }
+.dsh-todo-row.done { opacity: .48; }
+.dsh-todo-row.done .dsh-carry-text { text-decoration: line-through; }
+
 .dsh-sec-title {
   font-size: 12px; font-weight: 700; color: var(--fg2);
   display: flex; align-items: center; justify-content: space-between; gap: 6px;

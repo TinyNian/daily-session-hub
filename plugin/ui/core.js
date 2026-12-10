@@ -346,66 +346,64 @@
       const openCarries = state.carryovers.filter((c) => !c.done);
       return `
         ${renderLeftNavBar()}
-        <div class="dsh-scroll">
-          <div class="dsh-brief-card accent">
-            <div class="dsh-brief-head">
-              <span>早晚盘收束 · ${esc(b.date || '今日')}</span>
-              <div class="dsh-action-group">
-                <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="open" ${state.briefLoading ? 'disabled' : ''}>采集早盘</button>
-                <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="close" ${state.briefLoading ? 'disabled' : ''}>采集晚盘</button>
-              </div>
-            </div>
-            <div class="dsh-idea-body">
-              ${routines.length > 0
-                ? `检测到左侧有 <b>${routines.length}</b> 个零散的 Day Open / Day Close 会话。归纳到本概览后可一键归档，让左侧对话区只留主线任务。`
-                : '当前左侧没有堆积零散的 Day Open / Day Close 会话，非常清爽。'}
-            </div>
-            ${routines.length > 0 ? `
-              <div class="dsh-card-actions">
-                <button type="button" class="dsh-btn xs primary" data-action="consolidate-routines">收束并归档这 ${routines.length} 个早晚盘会话</button>
-              </div>
-            ` : ''}
+        <div class="dsh-toolbar">
+          <span class="dsh-time">${esc(b.date || '今日')} · 待办 ${openCarries.length} 项</span>
+          <div class="dsh-action-group" style="margin-left:auto;">
+            ${state.carryovers.length > 0 ? `<button type="button" class="dsh-btn xs ghost" data-action="carry-toggle-all">${openCarries.length > 0 ? '全选完成' : '取消全选'}</button>` : ''}
+            <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="open" ${state.briefLoading ? 'disabled' : ''}>${state.briefLoading ? '更新中…' : '更新早盘'}</button>
+            <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="close" ${state.briefLoading ? 'disabled' : ''}>更新晚盘</button>
           </div>
-
-          <div class="dsh-carry-box">
-            <div class="dsh-carry-head">
-              <span>今日待接续事项 (${openCarries.length})</span>
-              <div class="dsh-action-group">
-                ${state.carryovers.length > 0 ? `<button type="button" class="dsh-btn xs ghost" data-action="carry-toggle-all">${openCarries.length > 0 ? '全部勾选完成' : '全部取消勾选'}</button>` : ''}
-                <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">刷新同步</button>
+        </div>
+        <div class="dsh-scroll">
+          ${routines.length > 0 ? `
+            <article class="dsh-card">
+              <div class="dsh-session-top">
+                <div class="dsh-session-title-row">
+                  <span class="dsh-tag neutral">左侧栏清理</span>
+                  <span class="dsh-session-title">有 ${routines.length} 条系统自动生成的早晚盘对话</span>
+                </div>
+                <button type="button" class="dsh-btn xs primary" data-action="consolidate-routines">一键清理</button>
               </div>
+              <div class="dsh-idea-body">要点已同步到下方卡片，清理后会把它们从左侧会话列表归档，只保留你的主线任务。</div>
+            </article>
+          ` : ''}
+
+          <article class="dsh-card">
+            <div class="dsh-session-top">
+              <span class="dsh-session-title">今日待办</span>
+              <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">同步待办</button>
             </div>
-            ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">暂无待接续事项，已自动扫描 00_专注区/每日交接 与 inbox-todos.md。</div>' : state.carryovers.slice(0, 8).map((c) => `
-              <div class="dsh-carry-item${c.done ? ' done' : ''}">
+            ${state.carryovers.length === 0 ? '<div class="dsh-carry-meta">今天暂无待办，可在下方直接添加。</div>' : state.carryovers.slice(0, 8).map((c) => `
+              <div class="dsh-todo-row${c.done ? ' done' : ''}">
                 <input type="checkbox" ${c.done ? 'checked' : ''} data-action="carry-toggle" data-id="${esc(c.id)}" />
                 <div class="dsh-carry-text">
                   <div>${esc(c.title)}</div>
                   ${c.context ? `<div class="dsh-carry-meta">${esc(c.context)}</div>` : ''}
                 </div>
-                <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开新会话</button>
+                <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开始做</button>
               </div>
             `).join('')}
-            <input class="dsh-search" type="text" placeholder="补一条今日启动事项，回车添加…" data-input="carry-new" />
-          </div>
+            <input class="dsh-search" type="text" placeholder="加一条今天要做的事，回车添加…" data-input="carry-new" />
+          </article>
 
           ${b.latest_open ? `
-            <div class="dsh-brief-card">
-              <div class="dsh-brief-head">
-                <span>最新早盘 · ${esc(b.latest_open.file)}</span>
+            <article class="dsh-card">
+              <div class="dsh-session-top">
+                <span class="dsh-session-title">早盘摘要</span>
                 <span class="dsh-time">${esc(b.latest_open.updated_at)}</span>
               </div>
               ${(b.latest_open.highlights || []).length ? `<ul class="dsh-brief-list">${b.latest_open.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : `<div class="dsh-idea-body">${esc(b.latest_open.preview)}</div>`}
-            </div>
+            </article>
           ` : ''}
 
           ${b.latest_close ? `
-            <div class="dsh-brief-card">
-              <div class="dsh-brief-head">
-                <span>最新晚盘 · ${esc(b.latest_close.file)}</span>
+            <article class="dsh-card">
+              <div class="dsh-session-top">
+                <span class="dsh-session-title">晚盘摘要</span>
                 <span class="dsh-time">${esc(b.latest_close.updated_at)}</span>
               </div>
               ${(b.latest_close.highlights || []).length ? `<ul class="dsh-brief-list">${b.latest_close.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : `<div class="dsh-idea-body">${esc(b.latest_close.preview)}</div>`}
-            </div>
+            </article>
           ` : ''}
         </div>
       `;
@@ -450,10 +448,10 @@
               <span class="dsh-time">${esc(ins.generated_at || '')}</span>
             </div>
             ${tips.map((t) => `
-              <div class="dsh-brief-card">
+              <article class="dsh-card">
                 <div class="dsh-idea-title">${esc(t.title)}</div>
                 <div class="dsh-idea-body">${esc(t.detail)}</div>
-              </div>
+              </article>
             `).join('')}
 
             <div class="dsh-sec-title">
@@ -464,7 +462,7 @@
               const key = `${state.insightPeriod}_${idx}`;
               const pushedCode = state.pushedIdeas[key];
               return `
-                <div class="dsh-brief-card accent">
+                <article class="dsh-card">
                   <div class="dsh-idea-title">${esc(it.title)}</div>
                   <div class="dsh-idea-body">${esc(it.detail)}</div>
                   ${it.evidence ? `<div class="dsh-idea-ev">依据：${esc(it.evidence)}</div>` : ''}
@@ -474,7 +472,7 @@
                       ? `<span class="dsh-tag">已入看板 ${esc(pushedCode)}</span>`
                       : `<button type="button" class="dsh-btn xs primary" data-action="push-idea" data-idx="${idx}">转成系统看板 Issue</button>`}
                   </div>
-                </div>
+                </article>
               `;
             }).join('')}
           `)}
