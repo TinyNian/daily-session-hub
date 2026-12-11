@@ -284,7 +284,7 @@
 .dsht-candy .gx-pack-form input { width: 100%; margin: 8px 0 14px; border: 2.5px solid var(--fg); border-radius: 12px; padding: 8px 12px; outline: none; font: inherit; font-size: 13.5px; font-weight: 600; background: #fff; }
 .dsht-candy .gx-over { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .dsht-candy .gx-tl { list-style: none; margin: 6px 0; padding: 0; display: flex; gap: 5px; }
-.dsht-candy .gx-tl li { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; border: 2px solid var(--fg); border-radius: 9px; padding: 2px 6px 2px 3px; background: #fff; font-size: 11px; font-weight: 700; }
+.dsht-candy .gx-tl li { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; border: 2px solid var(--fg); border-radius: 9px; padding: 2px 6px 2px 3px; background: #fff; color: var(--fg); font-size: 11px; font-weight: 700; }
 .dsht-candy .gx-tl i { font-style: normal; flex: none; min-width: 20px; text-align: center; border-radius: 6px; background: var(--fg); color: #fff; font-size: 10.5px; padding: 0 3px; }
 .dsht-candy .gx-tl span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsht-candy .gx-back-btns { flex-wrap: wrap; gap: 6px; }
