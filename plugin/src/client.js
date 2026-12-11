@@ -198,6 +198,7 @@
 
   function onKeyDown(e) {
     if (e.key === 'Escape' && ui && ui.isOpen()) {
+      if (typeof ui.handleEscape === 'function' && ui.handleEscape()) return;
       ui.close();
     }
   }

@@ -115,6 +115,17 @@ def make_handler(token: str, sandbox: bool = False):
 
         def _serve_static(self, rel_path: str) -> None:
             name = "index.html" if rel_path in ("", "/") else rel_path.lstrip("/")
+            if name in ("themes.js", "themes.css"):
+                # Optional themes: concatenate plugin/ui/themes/*, shared runtime (_kit.*) first
+                ext = name[len("themes"):]
+                tdir = UI_DIR / "themes"
+                files = sorted(tdir.glob(f"*{ext}")) if (tdir / f"_kit{ext}").exists() else []
+                files.sort(key=lambda p: (p.name != f"_kit{ext}", p.name))
+                sep = "\n;\n" if ext == ".js" else "\n"
+                body = sep.join(p.read_text(encoding="utf-8") for p in files)
+                ctype = "application/javascript" if ext == ".js" else "text/css"
+                self._send_bytes(body.encode("utf-8"), f"{ctype}; charset=utf-8", 200)
+                return
             if name == "_host.html":
                 target = REPO_ROOT / "tools" / "host_sim.html"
             else:

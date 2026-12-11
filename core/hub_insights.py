@@ -578,13 +578,14 @@ def _scan_local_transcripts(days: int | None) -> list[dict[str, Any]]:
         full_user_text = " ".join(t["text"] for t in turns)
         friction_hits = [
             kw
-            for kw in ("报错", "bug", "太像AI", "说人话", "别放顶层", "不对", "失败", "没生效", "不见了", "看不到", "太长", "重来")
+            for kw in hub_store.FRICTION_KEYWORDS
             if kw.lower() in full_user_text.lower()
         ]
         sessions.append(
             {
                 "id": cid,
                 "date": logical_date_str(dt),
+                "weekday": (dt - timedelta(hours=6)).weekday(),
                 "hour": dt.hour,
                 "turns": len(turns),
                 "project": proj,
@@ -618,12 +619,101 @@ def _save_insights_cache(cache: dict[str, Any]) -> None:
     p.write_text(json.dumps(cache, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _health_bucket(s: dict[str, Any]) -> str:
+    """Each work session lands in exactly one bucket: friction wins over drifted, drifted over normal."""
+    if s["friction_hits"]:
+        return "friction"
+    if s["drifted"]:
+        return "drifted"
+    return "normal"
+
+
+def _build_charts(scanned: list[dict[str, Any]], days: int | None) -> dict[str, Any]:
+    """Aggregate scanned sessions into chart-ready series. Additive to `stats`; old clients can ignore it."""
+    work = [s for s in scanned if not s["is_routine"]]
+
+    # 每日分布：窗口内每一天都给一行，没有会话的日子补 0，前端不用自己补日期
+    today = datetime.strptime(logical_date_str(), "%Y-%m-%d").date()
+    dates_seen = [datetime.strptime(s["date"], "%Y-%m-%d").date() for s in scanned]
+    if days:
+        start = today - timedelta(days=days - 1)
+    else:
+        start = min(dates_seen) if dates_seen else today
+    start = min([start] + [d for d in dates_seen if d < start]) if dates_seen else start
+    by_date: dict[str, dict[str, Any]] = {}
+    cur = start
+    while cur <= today:
+        key = cur.strftime("%Y-%m-%d")
+        by_date[key] = {"date": key, "weekday": cur.weekday(), "work": 0, "routine": 0, "turns": 0}
+        cur += timedelta(days=1)
+    for s in scanned:
+        row = by_date.get(s["date"])
+        if row is None:
+            continue
+        if s["is_routine"]:
+            row["routine"] += 1
+        else:
+            row["work"] += 1
+            row["turns"] += s["turns"]
+
+    # 时段分布：hour 取的是会话最后一次更新的小时
+    hourly = [0] * 24
+    weekday_hour = [[0] * 24 for _ in range(7)]
+    for s in work:
+        hourly[s["hour"]] += 1
+        weekday_hour[s.get("weekday", 0)][s["hour"]] += 1
+
+    # 项目投入：「未分类」单独给，占比只在已归类的会话里算
+    proj_counter = Counter(s["project"] for s in work)
+    unclassified = proj_counter.pop("未分类", 0)
+    classified_total = sum(proj_counter.values())
+    projects = [
+        {"name": k, "count": v, "share": round(v / classified_total, 4) if classified_total else 0.0}
+        for k, v in proj_counter.most_common()
+    ]
+
+    health: dict[str, dict[str, Any]] = {
+        k: {"count": 0, "sessions": []} for k in ("normal", "drifted", "friction")
+    }
+    for s in work:
+        b = health[_health_bucket(s)]
+        b["count"] += 1
+        if len(b["sessions"]) < 30:
+            b["sessions"].append(
+                {
+                    "id": s["id"],
+                    "date": s["date"],
+                    "project": s["project"],
+                    "origin": s["origin"],
+                    "latest": s["latest"],
+                    "turns": s["turns"],
+                    "friction_hits": s["friction_hits"],
+                }
+            )
+
+    return {
+        "daily": list(by_date.values()),
+        "hourly": hourly,
+        "weekday_hour": weekday_hour,
+        "projects": projects,
+        "projects_classified": classified_total,
+        "projects_unclassified": unclassified,
+        "health": health,
+        "work_total": len(work),
+    }
+
+
 def generate_insights(period: str = "7d", force: bool = False) -> dict[str, Any]:
     """Compute stats + LLM-distilled personal session advice and Harness system iteration candidates."""
     period = period if period in ("3d", "7d", "30d", "all") else "7d"
     cache = _load_insights_cache()
     cached = cache.get(period)
-    if cached and not force and (time.time() - float(cached.get("generated_ts", 0))) < 3600:
+    if (
+        cached
+        and not force
+        and isinstance(cached.get("charts"), dict)
+        and (time.time() - float(cached.get("generated_ts", 0))) < 3600
+    ):
         return cached
 
     days = _period_days(period)
@@ -755,6 +845,7 @@ def generate_insights(period: str = "7d", force: bool = False) -> dict[str, Any]
         "generated_at": datetime.now(BEIJING_TZ).strftime("%m-%d %H:%M"),
         "used_llm": used_llm,
         "stats": stats,
+        "charts": _build_charts(scanned, days),
         "session_tips": session_tips,
         "system_ideas": system_ideas,
     }

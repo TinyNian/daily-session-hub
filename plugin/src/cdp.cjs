@@ -11,6 +11,16 @@ const BINDING_NAME = '__dailySessionHubRpc';
 const CLIENT_SCRIPT_PATH = path.join(__dirname, 'client.js');
 const CORE_SCRIPT_PATH = path.join(__dirname, '..', 'ui', 'core.js');
 const CORE_STYLE_PATH = path.join(__dirname, '..', 'ui', 'core.css');
+const THEMES_DIR = path.join(__dirname, '..', 'ui', 'themes');
+
+// themes/ 目录下的可选主题：_kit.* 是共用运行时，排最前；其余每个主题一个 .js 加一个 .css
+function readThemeBundle(ext) {
+  let names = [];
+  try { names = fs.readdirSync(THEMES_DIR).filter((n) => n.endsWith(ext)).sort(); } catch { return ''; }
+  if (!names.includes(`_kit${ext}`)) return '';
+  names = [`_kit${ext}`, ...names.filter((n) => n !== `_kit${ext}`)];
+  return names.map((n) => fs.readFileSync(path.join(THEMES_DIR, n), 'utf8')).join(ext === '.js' ? '\n;\n' : '\n');
+}
 
 function resolveAppDataDir(platform = process.platform, homeDir = os.homedir(), env = process.env) {
   if (platform === 'darwin') return path.join(homeDir, 'Library', 'Application Support');
@@ -184,12 +194,14 @@ class CdpSession {
 }
 
 function buildInjectionSource(initialCounts = {}) {
-  const coreCss = fs.readFileSync(CORE_STYLE_PATH, 'utf8');
+  const themesJs = readThemeBundle('.js');
+  const coreCss = fs.readFileSync(CORE_STYLE_PATH, 'utf8') + '\n' + readThemeBundle('.css');
   const coreJs = fs.readFileSync(CORE_SCRIPT_PATH, 'utf8');
   const clientJs = fs.readFileSync(CLIENT_SCRIPT_PATH, 'utf8');
   const codeHash = crypto
     .createHash('sha1')
     .update(coreCss)
+    .update(themesJs)
     .update(coreJs)
     .update(clientJs)
     .digest('hex')
@@ -203,6 +215,7 @@ function buildInjectionSource(initialCounts = {}) {
   };
   const script = [
     `window.__DAILY_SESSION_HUB_BOOT__ = ${JSON.stringify(boot)};`,
+    themesJs,
     coreJs,
     clientJs,
   ].join('\n;\n');

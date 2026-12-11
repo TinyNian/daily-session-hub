@@ -446,6 +446,15 @@ def _guess_project(text: str) -> str:
     return ""
 
 
+FRICTION_KEYWORDS = ("报错", "bug", "太像AI", "说人话", "别放顶层", "不对", "失败", "没生效", "不见了", "看不到", "太长", "重来")
+
+
+def _friction_hits(text: str) -> list[str]:
+    """Correction / friction keywords found in one user turn (same list as hub_insights)."""
+    low = text.lower()
+    return [kw for kw in FRICTION_KEYWORDS if kw.lower() in low]
+
+
 def _extract_user_turns(conversation_id: str) -> list[dict[str, str]]:
     """Read user turns (text + HH:MM time) from local Antigravity transcript.jsonl."""
     brain_root = Path.home() / ".gemini/antigravity/brain"
@@ -498,7 +507,7 @@ def _extract_user_turns(conversation_id: str) -> list[dict[str, str]]:
     return turns
 
 
-def inspect_transcript(conversation_id: str) -> dict[str, str]:
+def inspect_transcript(conversation_id: str) -> dict[str, Any]:
     """Extract origin user prompt and latest user turn from local Antigravity transcript."""
     turns = _extract_user_turns(conversation_id)
     if not turns:
@@ -516,6 +525,8 @@ def inspect_transcript(conversation_id: str) -> dict[str, str]:
         "project_label": proj,
         "suggested_title": suggested[:18],
         "turn_count": str(len(turns)),
+        # [[turn_index, [keywords]], ...] so list views can mark friction turns without loading every transcript again
+        "friction_turns": [[i, hits] for i, t in enumerate(turns) for hits in [_friction_hits(t["text"])] if hits],
     }
 
 
@@ -544,21 +555,21 @@ def build_session_detail(conv: dict[str, Any]) -> dict[str, Any]:
     # Build concise timeline (up to 6 key nodes: 起手 -> 推进 -> 当前走向)
     timeline: list[dict[str, str]] = []
     if n == 1:
-        timeline.append({"stage": "起手", "time": turns[0]["time"], "text": _clean_snippet(turns[0]["text"], 72)})
+        timeline.append({"stage": "起手", "index": 0, "time": turns[0]["time"], "text": _clean_snippet(turns[0]["text"], 72)})
     elif n == 2:
-        timeline.append({"stage": "起手", "time": turns[0]["time"], "text": _clean_snippet(turns[0]["text"], 72)})
-        timeline.append({"stage": "当前走向", "time": turns[1]["time"], "text": _clean_snippet(turns[1]["text"], 72)})
+        timeline.append({"stage": "起手", "index": 0, "time": turns[0]["time"], "text": _clean_snippet(turns[0]["text"], 72)})
+        timeline.append({"stage": "当前走向", "index": 1, "time": turns[1]["time"], "text": _clean_snippet(turns[1]["text"], 72)})
     elif 3 <= n <= 6:
         for idx, t in enumerate(turns):
             stage = "起手" if idx == 0 else ("当前走向" if idx == n - 1 else "推进")
-            timeline.append({"stage": stage, "time": t["time"], "text": _clean_snippet(t["text"], 72)})
+            timeline.append({"stage": stage, "index": idx, "time": t["time"], "text": _clean_snippet(t["text"], 72)})
     elif n > 6:
         # Pick 0, 3 evenly spaced middle turns, n-2, n-1
         indices = sorted({0, n // 4, n // 2, (3 * n) // 4, n - 2, n - 1})
         for idx in indices:
             t = turns[idx]
             stage = "起手" if idx == 0 else ("当前走向" if idx == n - 1 else "推进")
-            timeline.append({"stage": stage, "time": t["time"], "text": _clean_snippet(t["text"], 72)})
+            timeline.append({"stage": stage, "index": idx, "time": t["time"], "text": _clean_snippet(t["text"], 72)})
 
     # Concise overview paragraph
     origin_s = base.get("origin_topic") or base.get("summary") or "暂无初始记录"
@@ -574,6 +585,11 @@ def build_session_detail(conv: dict[str, Any]) -> dict[str, Any]:
     base["exact_title"] = base["title"]
     base["overview"] = overview
     base["timeline"] = timeline
+    # Per-turn outline for themed detail views: first 38 chars of each user turn + friction keywords (capped at 120 turns)
+    base["turns"] = [
+        {"text": _clean_snippet(t["text"], 38), "time": t["time"], "friction": _friction_hits(t["text"])}
+        for t in turns[:120]
+    ]
     return base
 
 
@@ -860,6 +876,7 @@ def enrich_sessions(conversations: list[dict[str, Any]]) -> list[dict[str, Any]]
                     for kw in ("day open", "day close", "早盘", "晚盘", "每日交接", "今日工作意图", "今日意图", "daily brief")
                 ),
                 "turn_count": turn_count,
+                "friction_turns": inspected.get("friction_turns") or [],
                 "note": meta.get("note", ""),
             }
         )

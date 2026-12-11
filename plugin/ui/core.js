@@ -87,7 +87,12 @@
     const savedIgnoredHandoffs = loadJson(IGNORED_HANDOFFS_KEY, {});
     const savedIgnoredYesterday = loadJson(IGNORED_YESTERDAY_KEY, {});
     const handoffKey = (h) => `${h?.source || ''}::${h?.title || ''}`;
-    const VALID_SKINS = new Set(['her', 'sky', 'night']);
+    // 素白 / 蓝玻 / 暗夜是三套配色；themes/ 目录里注册的主题会连页面结构一起换（见 themes/_kit.js）
+    const themeKit = global.DSHThemeKit || null;
+    const themeDefs = (themeKit && themeKit.themes) || {};
+    const isThemeSkin = (k) => Object.prototype.hasOwnProperty.call(themeDefs, k);
+    let themeInst = null;
+    const VALID_SKINS = new Set(['her', 'sky', 'night', ...Object.keys(themeDefs)]);
     const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'her' });
     if (!VALID_SKINS.has(savedSkinPref.preset)) savedSkinPref.preset = 'her';
 
@@ -184,7 +189,7 @@
 
     function applySkin() {
       const preset = VALID_SKINS.has(state.skinPref?.preset) ? state.skinPref.preset : 'her';
-      root.setAttribute('data-skin', preset);
+      root.setAttribute('data-skin', isThemeSkin(preset) ? 'her' : preset);
       root.setAttribute('data-theme', preset === 'night' ? 'dark' : 'light');
       root.style.removeProperty('--acc');
     }
@@ -829,7 +834,59 @@
       `;
     }
 
+    const SKIN_OPTIONS = [
+      { key: 'her', label: '素白', swatch: '#fafafb' },
+      { key: 'sky', label: '蓝玻', swatch: '#1d61d1' },
+      { key: 'night', label: '暗夜', swatch: '#17191d' },
+    ];
+    const skinOptions = () => SKIN_OPTIONS.concat(Object.keys(themeDefs).map((k) => ({ key: k, label: themeDefs[k].label || k, swatch: themeDefs[k].swatch || '#ccc' })));
+
+    function dropTheme() {
+      if (!themeInst) return;
+      themeInst.destroy();
+      themeInst = null;
+      root.innerHTML = '';
+    }
+
+    // 选中 themes/ 里的主题时，外壳只负责位置、大小和开合，里面整块交给主题自己画
+    function renderThemed(preset) {
+      const g = resolveShellGeom();
+      let shell = root.querySelector('[data-shell].dsh-themed');
+      if (!themeInst || themeInst.key !== preset || !shell) {
+        if (themeInst) themeInst.destroy();
+        root.onclick = null;
+        root.innerHTML = `
+          <div class="dsh-shell dsh-themed" data-shell role="dialog" aria-label="任务管理">
+            <div data-theme-host></div>
+            <div class="dsh-rz dsh-rz-e" data-resize="e"></div>
+            <div class="dsh-rz dsh-rz-s" data-resize="s"></div>
+            <div class="dsh-rz dsh-rz-se" data-resize="se"></div>
+          </div>`;
+        shell = root.querySelector('[data-shell]');
+        themeInst = themeKit.mount({
+          host: shell.querySelector('[data-theme-host]'),
+          themeKey: preset,
+          api: {
+            state, rpc, standalone, refreshAll, loadInsights, launchNewSession, close,
+            navigate: typeof onNavigate === 'function' ? onNavigate : null,
+            tagStyle: getTagStyle, knownTags, skins: skinOptions,
+            setSkin: (key) => { state.skinPref.preset = key; saveJson(SKIN_PREF_KEY, state.skinPref); render(); },
+            setMax: (on) => { const el = root.querySelector('[data-shell]'); if (el) el.classList.toggle('dsh-max', !!on); },
+          },
+        });
+        bindDragAndResize();
+      } else {
+        themeInst.sync();
+      }
+      shell.hidden = !state.open;
+      if (!shell.classList.contains('dragging') && !shell.classList.contains('resizing')) {
+        shell.style.left = `${g.x}px`; shell.style.top = `${g.y}px`; shell.style.width = `${g.w}px`; shell.style.height = `${g.h}px`;
+      }
+    }
+
     function render() {
+      if (isThemeSkin(state.skinPref.preset)) { applySkin(); renderThemed(state.skinPref.preset); return; }
+      dropTheme();
       // 重绘前记住左右栏滚动条位置，彻底消除长按/点按钮后跳回顶部
       const savedScrolls = {};
       root.querySelectorAll('[data-scroll-key]').forEach((el) => {
@@ -856,9 +913,7 @@
                 ${state.settingsOpen ? `
                   <div class="dsh-pop-menu">
                     <div class="dsh-menu-label">外观</div>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'her' ? ' on' : ''}" data-skin-preset="her"><span>素白</span><span class="dsh-swatch" style="background:#fafafb"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'sky' ? ' on' : ''}" data-skin-preset="sky"><span>蓝玻</span><span class="dsh-swatch" style="background:#1d61d1"></span></button>
-                    <button type="button" class="dsh-menu-opt${state.skinPref.preset === 'night' ? ' on' : ''}" data-skin-preset="night"><span>暗夜</span><span class="dsh-swatch" style="background:#17191d"></span></button>
+                    ${skinOptions().map((o) => `<button type="button" class="dsh-menu-opt${state.skinPref.preset === o.key ? ' on' : ''}" data-skin-preset="${esc(o.key)}"><span>${esc(o.label)}</span><span class="dsh-swatch" style="background:${esc(o.swatch)}"></span></button>`).join('')}
                   </div>
                 ` : ''}
               </div>
@@ -1005,7 +1060,7 @@
     function bindDragAndResize() {
       if (standalone) return;
       const shell = root.querySelector('[data-shell]');
-      const dragBar = root.querySelector('[data-drag]');
+      const dragBar = root.querySelector('[data-shell-drag]') || root.querySelector('[data-drag]');
       if (shell && dragBar) {
         dragBar.ondblclick = (e) => {
           if (e.target.closest('button')) return;
@@ -1823,6 +1878,7 @@
     function open() {
       state.open = true;
       render();
+      if (themeInst) themeInst.focus(); // 主题里有键盘操作，打开后把焦点放进面板
       if (onOpenChange) onOpenChange(true);
       refreshAll();
     }
@@ -1844,7 +1900,9 @@
     render();
     if (standalone || state.pinWidget.pinned) refreshAll();
 
-    return { open, close, toggle, isOpen: () => state.open, setSkin, refresh: refreshAll, containsTarget };
+    // Esc 先交给主题收起菜单、多选、详情；主题没有东西可收时返回 false，由外层关掉整个面板
+    const handleEscape = () => Boolean(themeInst && state.open && themeInst.onEscape());
+    return { open, close, toggle, isOpen: () => state.open, setSkin, refresh: refreshAll, containsTarget, handleEscape };
   }
 
   global.createSessionHubUI = createSessionHubUI;
