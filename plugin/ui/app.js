@@ -55,7 +55,7 @@
       case 'session_rename':
       case 'session_pin':
       case 'start_conversation':
-        return { ok: false, error: '该操作需要在 Antigravity 客户端左侧栏「任务总管」中使用' };
+        return { ok: false, error: '该操作需要在 Antigravity 客户端左侧栏「任务管理」中使用' };
       default:
         return { ok: false, error: `未知操作：${action}` };
     }

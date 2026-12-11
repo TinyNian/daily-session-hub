@@ -1,4 +1,4 @@
-/* Daily Session Hub — Antigravity Host Client (Left-sidebar "思维行囊" + Shadow DOM Popover) */
+/* Daily Session Hub — Antigravity Host Client (Left-sidebar "任务管理" + Shadow DOM Popover) */
 (function () {
   'use strict';
 
@@ -160,8 +160,15 @@
     const navContainer = customizations?.parentElement || document.querySelector('[data-testid="sidebar-navigation-items"]');
     if (!navContainer) return;
 
+    const roleNav = navContainer.querySelector('[data-testid="sidebar-nav-item-role-manager"]');
+    const pulseNav = navContainer.querySelector('[data-testid="sidebar-nav-item-antigravity-pulse"]');
+    const anchor = roleNav || pulseNav || customizations;
+
     const existing = document.querySelector(`[data-testid="${NAV_TEST_ID}"]`);
     if (existing && navContainer.contains(existing) && existing === navBtn) {
+      if (anchor && anchor.parentElement === navContainer && anchor.nextElementSibling !== existing) {
+        anchor.insertAdjacentElement('afterend', existing);
+      }
       return;
     }
     if (existing) existing.remove();
@@ -170,8 +177,8 @@
     btn.type = 'button';
     btn.className = 'dsh-nav-item';
     btn.setAttribute('data-testid', NAV_TEST_ID);
-    btn.setAttribute('aria-label', '任务总管');
-    btn.innerHTML = `${NAV_ICON}<span class="dsh-nav-label">任务总管</span>`;
+    btn.setAttribute('aria-label', '任务管理');
+    btn.innerHTML = `${NAV_ICON}<span class="dsh-nav-label">任务管理</span>`;
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -182,9 +189,6 @@
       }
     });
 
-    const inboxNav = navContainer.querySelector('[data-testid="sidebar-nav-item-tiny-inbox"]');
-    const pulseNav = navContainer.querySelector('[data-testid="sidebar-nav-item-antigravity-pulse"]');
-    const anchor = inboxNav || pulseNav || customizations;
     if (anchor && anchor.parentElement === navContainer) anchor.insertAdjacentElement('afterend', btn);
     else navContainer.appendChild(btn);
 

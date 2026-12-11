@@ -1,4 +1,4 @@
-/* 任务总管（Daily Session Hub）样式
+/* 任务管理（Daily Session Hub）样式
    - 严格沿用 1205 看板原版 3 套视觉风格：素白(her) / 蓝玻(sky) / 暗夜(night)
    - 素白下全部边框保持纯粹中性灰细线，不出现突兀蓝边
    - 规整圆角矩形按钮（统一 1px 边框盒 + line-height:1，零 1px 错位） */
@@ -33,6 +33,7 @@
   --fg2: #4a4d55;
   --fg3: #71757e;
   --line: rgba(27, 29, 34, .08);
+  --hair: rgba(255, 255, 255, .78);
   --btn-border: rgba(27, 29, 34, .13);
   --edge: rgba(27, 29, 34, .12);
   --shade: 40, 46, 58;
@@ -78,7 +79,7 @@
   --card-solid: #1f2228;
   --bg: #1f2228; --bg2: #22252b; --bg3: #2a2e36; --bg4: rgba(255, 255, 255, .20);
   --fg: #eceef1; --fg2: #c3c6cd; --fg3: #8e939e;
-  --line: rgba(255, 255, 255, .10); --btn-border: rgba(255, 255, 255, .16); --edge: rgba(255, 255, 255, .14);
+  --line: rgba(255, 255, 255, .10); --hair: rgba(255, 255, 255, .08); --btn-border: rgba(255, 255, 255, .16); --edge: rgba(255, 255, 255, .14);
   --shade: 0, 0, 0;
   --blue: #60a5fa; --blue-tint: rgba(37, 99, 235, .22);
   --ok: #4ade80; --ok-tint: rgba(31, 122, 83, .26);
@@ -234,6 +235,13 @@
   background: var(--bg);
   box-shadow: 0 0 0 1px var(--line), 0 14px 32px -10px rgba(0, 0, 0, .22);
   display: flex; flex-direction: column; gap: 2px;
+}
+.dsh-card-menu.compact {
+  width: 124px;
+}
+.dsh-card-menu.up {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 .dsh-card-menu-sep {
   height: 1px; background: var(--line); margin: 4px 6px;
@@ -451,10 +459,10 @@
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
   box-shadow:
-    inset 0 0 0 1px var(--hair),
-    0 0 0 1px var(--line),
-    0 18px 40px -16px rgba(var(--shade), .38),
-    0 3px 10px rgba(var(--shade), .08);
+    inset 0 1px 0 var(--hair),
+    0 0 0 1px var(--edge),
+    0 20px 48px -16px rgba(var(--shade), .38),
+    0 4px 14px rgba(var(--shade), .10);
 }
 .dsh-pin-widget[hidden] { display: none !important; }
 .dsh-pin-widget.collapsed { max-height: 44px; }
@@ -558,6 +566,8 @@
 }
 .dsh-menu-opt:hover { background: var(--bg2); }
 .dsh-menu-opt.on { background: var(--acc-soft); color: var(--acc-deep); font-weight: 600; }
+.dsh-menu-opt.danger { color: var(--red); }
+.dsh-menu-opt.danger:hover { background: rgba(226, 55, 58, .08); }
 .dsh-swatch { width: 11px; height: 11px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
 .dsh-note-edit {
   display: flex; flex-direction: column; gap: 6px;
@@ -567,4 +577,185 @@
   padding: 7px 9px; border-radius: 10px; border: 0;
   background: var(--bg2); color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--acc);
   font: inherit; font-size: 12.5px; line-height: 1.5; outline: none;
+}
+
+/* 今日页三层视觉：焦点主卡 / 行动区 / 折叠次级区 */
+.dsh-focus-hero {
+  background: linear-gradient(135deg, var(--acc-soft) 0%, var(--card-solid) 68%);
+  border: 1px solid var(--acc-line);
+  border-radius: 14px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dsh-focus-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dsh-focus-kicker {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--acc-deep);
+  letter-spacing: .02em;
+}
+.dsh-focus-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: var(--card-solid);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+}
+.dsh-focus-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.dsh-focus-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dsh-focus-badge {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--acc);
+  color: var(--on-ink);
+}
+.dsh-focus-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--fg);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.dsh-focus-sub {
+  font-size: 12px;
+  color: var(--fg2);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.dsh-proj-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.dsh-proj-row:first-of-type { border-top: 0; padding-top: 2px; }
+.dsh-proj-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.dsh-proj-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.dsh-proj-date {
+  font-size: 11px;
+  color: var(--fg3);
+}
+.dsh-proj-next {
+  font-size: 12px;
+  color: var(--fg2);
+  line-height: 1.45;
+  margin-top: 2px;
+  text-wrap: pretty;
+}
+.dsh-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--fg2);
+}
+.dsh-fold-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 2px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--fg3);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dsh-fold-toggle:hover { color: var(--fg2); }
+.dsh-card.muted-card {
+  background: var(--card);
+  opacity: .94;
+}
+.dsh-todo-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 11px;
+  margin-top: 4px;
+  border-radius: 10px;
+  background: var(--bg2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background .15s ease, box-shadow .15s ease;
+}
+.dsh-todo-add:hover {
+  box-shadow: inset 0 0 0 1px var(--btn-border);
+}
+.dsh-todo-add:focus-within {
+  background: var(--card-solid);
+  box-shadow: inset 0 0 0 1.5px var(--acc-line), 0 0 0 3px var(--acc-soft);
+}
+.dsh-todo-add-plus {
+  flex: none;
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 500;
+  color: var(--fg3);
+  user-select: none;
+  transition: color .15s ease;
+}
+.dsh-todo-add:focus-within .dsh-todo-add-plus {
+  color: var(--acc);
+}
+.dsh-todo-add-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+}
+.dsh-todo-add-input::placeholder {
+  color: var(--fg3);
 }

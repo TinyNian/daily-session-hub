@@ -1,6 +1,6 @@
 {
   "name": "daily-session-hub",
-  "displayName": "任务总管",
+  "displayName": "任务管理",
   "version": "0.1.0",
   "description": "本机运行的今日任务管理与便签行囊：左侧栏一键打开，左边管理今日对话会话（直达、按走向改名、遗留接续），右边随手记便签并一键生成新会话。",
   "author": {

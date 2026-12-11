@@ -1,4 +1,4 @@
-/* 任务总管（Daily Session Hub）— Shared Core UI
+/* 任务管理（Daily Session Hub）— Shared Core UI
    支持：左侧边栏吸附定位、顶栏拖动、边缘/右下角缩放、点外关闭、便签行囊 Pin 置顶迷你浮窗 */
 (function (global) {
   'use strict';
@@ -7,6 +7,8 @@
   const PIN_KEY = 'dsh-pin-widget-v1';
   const SKIN_PREF_KEY = 'dsh-skin-pref-v1';
   const TAG_COLORS_KEY = 'dsh-tag-colors-v1';
+  const IGNORED_HANDOFFS_KEY = 'dsh-ignored-handoffs-v1';
+  const IGNORED_YESTERDAY_KEY = 'dsh-ignored-yesterday-v1';
 
   const TAG_PALETTE = [
     { bg: '#e8f1fe', fg: '#1d61d1', dbg: 'rgba(37, 99, 235, .24)', dfg: '#7cb5ff' },
@@ -82,6 +84,9 @@
     const savedGeom = loadJson(GEOM_KEY, { x: null, y: null, w: 940, h: 620, rightW: 360, rightCollapsed: false });
     const savedPin = loadJson(PIN_KEY, { pinned: false, collapsed: false, x: null, y: 64 });
     const savedTagColors = loadJson(TAG_COLORS_KEY, {});
+    const savedIgnoredHandoffs = loadJson(IGNORED_HANDOFFS_KEY, {});
+    const savedIgnoredYesterday = loadJson(IGNORED_YESTERDAY_KEY, {});
+    const handoffKey = (h) => `${h?.source || ''}::${h?.title || ''}`;
     const VALID_SKINS = new Set(['her', 'sky', 'night']);
     const savedSkinPref = loadJson(SKIN_PREF_KEY, { preset: 'her' });
     if (!VALID_SKINS.has(savedSkinPref.preset)) savedSkinPref.preset = 'her';
@@ -113,6 +118,10 @@
       handoffSubmitting: false,
       todayBrief: null,
       briefLoading: false,
+      ignoredHandoffs: savedIgnoredHandoffs,
+      ignoredYesterday: savedIgnoredYesterday,
+      showDoneTodos: false,
+      showYesterdaySessions: false,
       insightPeriod: '7d', // 3d | 7d | 30d | all
       insights: null,
       insightsLoading: false,
@@ -393,109 +402,198 @@
       const b = state.todayBrief || {};
       const routines = state.sessions.filter((s) => s.is_routine && !s.archived);
       const inboxTodos = Array.isArray(b.inbox_todos) ? b.inbox_todos : [];
-      const handoffs = Array.isArray(b.handoffs) ? b.handoffs : [];
-      const recentSessions = Array.isArray(b.recent_sessions) ? b.recent_sessions : [];
-      const summaryLines = Array.isArray(b.summary_lines) ? b.summary_lines : [];
-      const openCarries = state.carryovers.filter((c) => !c.done);
+      const allHandoffs = Array.isArray(b.handoffs) ? b.handoffs : [];
+      const activeHandoffs = allHandoffs
+        .map((h, origIdx) => ({ h, origIdx }))
+        .filter(({ h }) => !state.ignoredHandoffs[handoffKey(h)]);
+
+      // 构建会话映射，用于把昨天对话显示为真实标题并排除已归档项
+      const sessionMap = new Map(state.sessions.map((s) => [s.id, s]));
+      const rawYesterday = Array.isArray(b.recent_sessions) ? b.recent_sessions : [];
+      const recentSessions = rawYesterday
+        .filter((s) => !state.ignoredYesterday[s.id])
+        .filter((s) => {
+          const live = sessionMap.get(s.id);
+          return !live || !live.archived;
+        })
+        .map((s) => {
+          const live = sessionMap.get(s.id);
+          return {
+            ...s,
+            displayTitle: (live && (live.title || live.exact_title)) || s.title || s.origin,
+            displayProject: (live && live.project_label) || s.project,
+          };
+        });
+
       const openInbox = inboxTodos.filter((t) => !t.done);
+      const doneInbox = inboxTodos.filter((t) => t.done);
+      const openCarries = state.carryovers.filter((c) => !c.done);
+      const doneCarries = state.carryovers.filter((c) => c.done);
       const totalOpen = openCarries.length + openInbox.length;
+      const totalDone = doneCarries.length + doneInbox.length;
+
+      // 第一层：今日焦点（过滤已忽略的 handoff）
+      const rawFocus = Array.isArray(b.focus_items) ? b.focus_items : [];
+      const focusItems = rawFocus.filter((f) => {
+        if (f.type === 'handoff') return !state.ignoredHandoffs[f.key];
+        return true;
+      });
+      const focusHandoffKeys = new Set(focusItems.filter((f) => f.type === 'handoff').map((f) => f.key));
+      // 第二层项目/交接：排除已经置顶在「今日焦点」里的那条，避免重复刷屏
+      const remainingHandoffs = activeHandoffs.filter(({ h }) => !focusHandoffKeys.has(handoffKey(h)));
 
       return `
         ${renderLeftNavBar()}
         <div class="dsh-toolbar">
-          <span class="dsh-time">${esc(b.date || '今日')} · 共 ${totalOpen} 项待办</span>
+          <span class="dsh-time">${esc(b.date || '今日')} · ${focusItems.length ? `${focusItems.length} 项焦点` : '暂无紧急焦点'} · ${totalOpen} 项待办</span>
           <div class="dsh-action-group" style="margin-left:auto;">
-            ${state.carryovers.length > 0 ? `<button type="button" class="dsh-btn xs ghost" data-action="carry-toggle-all">${openCarries.length > 0 ? '全选完成' : '取消全选'}</button>` : ''}
             <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="open" ${state.briefLoading ? 'disabled' : ''}>${state.briefLoading ? '更新中…' : '更新早盘'}</button>
             <button type="button" class="dsh-btn xs" data-action="collect-brief" data-mode="close" ${state.briefLoading ? 'disabled' : ''}>更新晚盘</button>
           </div>
         </div>
-        <div class="dsh-scroll">
-          ${summaryLines.length ? `
-            <article class="dsh-card">
-              <div class="dsh-session-top">
-                <span class="dsh-session-title">今天的情况</span>
-                <span class="dsh-time">按凌晨 6 点切日</span>
-              </div>
-              <div class="dsh-idea-body">${summaryLines.map((l) => `<div>${esc(l)}</div>`).join('')}</div>
-            </article>
-          ` : ''}
-
-          ${routines.length > 0 ? `
-            <article class="dsh-card">
-              <div class="dsh-session-top">
-                <div class="dsh-session-title-row">
-                  <span class="dsh-tag neutral">左侧栏清理</span>
-                  <span class="dsh-session-title">有 ${routines.length} 条系统自动生成的早晚盘对话</span>
+        <div class="dsh-scroll" data-scroll-key="brief">
+          <section class="dsh-focus-hero">
+            <div class="dsh-focus-head">
+              <span class="dsh-focus-kicker">今日焦点</span>
+              <span class="dsh-time">${focusItems.length ? `${focusItems.length} 项优先关注` : '轻装起步'}</span>
+            </div>
+            ${focusItems.length ? focusItems.map((f) => `
+              <div class="dsh-focus-item">
+                <div class="dsh-focus-main">
+                  <div class="dsh-focus-title-row">
+                    <span class="dsh-focus-badge">${esc(f.badge)}</span>
+                    <span class="dsh-focus-title">${esc(f.title)}</span>
+                  </div>
+                  ${f.detail ? `<div class="dsh-focus-sub">${esc(f.detail)}</div>` : ''}
                 </div>
-                <button type="button" class="dsh-btn xs primary" data-action="consolidate-routines">一键清理</button>
+                <div class="dsh-action-group" style="flex:none;">
+                  ${f.type === 'handoff' ? `
+                    <button type="button" class="dsh-btn xs primary" data-action="handoff-start" data-idx="${f.idx}">继续</button>
+                    <button type="button" class="dsh-btn xs ghost" data-action="handoff-ignore" data-idx="${f.idx}">忽略</button>
+                  ` : f.type === 'inbox' ? `
+                    <button type="button" class="dsh-btn xs primary" data-action="inbox-todo-start" data-id="${esc(f.id)}">开始</button>
+                  ` : `
+                    <button type="button" class="dsh-btn xs primary" data-action="carry-start" data-id="${esc(f.id)}">开始</button>
+                  `}
+                </div>
               </div>
-              <div class="dsh-idea-body">要点已经汇总在这里，点一下可以把它们从左侧对话列表归档掉。</div>
-            </article>
-          ` : ''}
+            `).join('') : `
+              <div class="dsh-focus-sub">今天没有硬性时间节点或积压急件，可以从下方推进项目或记一条待办开始。</div>
+            `}
+          </section>
 
           <article class="dsh-card">
             <div class="dsh-session-top">
-              <span class="dsh-session-title">今日待办（工作间 + 收件箱）</span>
-              <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">刷新同步</button>
+              <div class="dsh-session-title-row">
+                <span class="dsh-session-title">今日待办</span>
+                ${totalOpen > 0 ? `<span class="dsh-pill-count">${totalOpen}</span>` : ''}
+              </div>
+              <div class="dsh-action-group">
+                ${openCarries.length > 0 ? `<button type="button" class="dsh-btn xs ghost" data-action="carry-toggle-all">全部完成</button>` : ''}
+                <button type="button" class="dsh-btn xs ghost" data-action="sync-carry">刷新同步</button>
+              </div>
             </div>
-            ${inboxTodos.map((t) => `
-              <div class="dsh-todo-row${t.done ? ' done' : ''}">
-                <input type="checkbox" ${t.done ? 'checked' : ''} data-action="inbox-todo-toggle" data-id="${esc(t.uid)}" />
+            ${openInbox.map((t) => `
+              <div class="dsh-todo-row">
+                <input type="checkbox" data-action="inbox-todo-toggle" data-id="${esc(t.uid)}" />
                 <div class="dsh-carry-text">
                   <div><span class="dsh-tag" style="margin-right:5px;">收件箱</span>${esc(t.title)}</div>
                   <div class="dsh-carry-meta">${esc(t.context)}</div>
                 </div>
-                <button type="button" class="dsh-btn xs soft" data-action="inbox-todo-start" data-id="${esc(t.uid)}">开始做</button>
+                <button type="button" class="dsh-btn xs soft" data-action="inbox-todo-start" data-id="${esc(t.uid)}">开始</button>
               </div>
             `).join('')}
-            ${state.carryovers.slice(0, 8).map((c) => `
-              <div class="dsh-todo-row${c.done ? ' done' : ''}">
-                <input type="checkbox" ${c.done ? 'checked' : ''} data-action="carry-toggle" data-id="${esc(c.id)}" />
+            ${openCarries.slice(0, 8).map((c) => `
+              <div class="dsh-todo-row">
+                <input type="checkbox" data-action="carry-toggle" data-id="${esc(c.id)}" />
                 <div class="dsh-carry-text">
                   <div>${esc(c.title)}</div>
                   ${c.context ? `<div class="dsh-carry-meta">${esc(c.context)}</div>` : ''}
                 </div>
-                <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开始做</button>
+                <button type="button" class="dsh-btn xs soft" data-action="carry-start" data-id="${esc(c.id)}">开始</button>
               </div>
             `).join('')}
-            ${inboxTodos.length === 0 && state.carryovers.length === 0 ? '<div class="dsh-carry-meta">今天暂无待办，可在下方直接添加。</div>' : ''}
-            <input class="dsh-search" type="text" placeholder="加一条今天要做的事，回车添加…" data-input="carry-new" />
+            ${totalOpen === 0 ? '<div class="dsh-carry-meta">当前没有未完成待办。</div>' : ''}
+            <div class="dsh-todo-add">
+              <span class="dsh-todo-add-plus" aria-hidden="true">+</span>
+              <input class="dsh-todo-add-input" type="text" placeholder="添加今日待办，回车存入…" data-input="carry-new" />
+            </div>
+            ${totalDone > 0 ? `
+              <button type="button" class="dsh-fold-toggle" data-action="toggle-done-todos">
+                <span>已完成 (${totalDone})</span>
+                <span>${state.showDoneTodos ? '收起 ▴' : '展开 ▾'}</span>
+              </button>
+              ${state.showDoneTodos ? `
+                ${doneInbox.map((t) => `
+                  <div class="dsh-todo-row done">
+                    <input type="checkbox" checked data-action="inbox-todo-toggle" data-id="${esc(t.uid)}" />
+                    <div class="dsh-carry-text">
+                      <div><span class="dsh-tag neutral" style="margin-right:5px;">收件箱</span>${esc(t.title)}</div>
+                      <div class="dsh-carry-meta">${esc(t.context)}</div>
+                    </div>
+                  </div>
+                `).join('')}
+                ${doneCarries.slice(0, 6).map((c) => `
+                  <div class="dsh-todo-row done">
+                    <input type="checkbox" checked data-action="carry-toggle" data-id="${esc(c.id)}" />
+                    <div class="dsh-carry-text">
+                      <div>${esc(c.title)}</div>
+                    </div>
+                  </div>
+                `).join('')}
+              ` : ''}
+            ` : ''}
           </article>
 
-          ${handoffs.length ? `
+          ${remainingHandoffs.length ? `
             <article class="dsh-card">
               <div class="dsh-session-top">
-                <span class="dsh-session-title">今天要接上的 Handoff</span>
-                <span class="dsh-time">${handoffs.length} 条</span>
+                <span class="dsh-session-title">推进中项目与交接</span>
+                <span class="dsh-time">${remainingHandoffs.length} 条</span>
               </div>
-              ${handoffs.map((h, idx) => `
-                <div class="dsh-todo-row">
+              ${remainingHandoffs.map(({ h, origIdx }) => `
+                <div class="dsh-proj-row">
                   <div class="dsh-carry-text">
-                    <div>${esc(h.title)}</div>
-                    <div class="dsh-carry-meta">来自 ${esc(h.source)}</div>
+                    <div class="dsh-proj-title-row">
+                      <span class="dsh-proj-name">${esc(h.name || h.title)}</span>
+                      ${h.active_date ? `<span class="dsh-proj-date">活跃于 ${esc(h.active_date.slice(5))}</span>` : ''}
+                    </div>
+                    ${h.next_action ? `<div class="dsh-proj-next">${esc(h.next_action)}</div>` : ''}
                   </div>
-                  <button type="button" class="dsh-btn xs soft" data-action="handoff-start" data-idx="${idx}">接续做</button>
+                  <div class="dsh-action-group" style="flex:none;">
+                    <button type="button" class="dsh-btn xs soft" data-action="handoff-start" data-idx="${origIdx}">继续</button>
+                    <button type="button" class="dsh-btn xs ghost" data-action="handoff-ignore" data-idx="${origIdx}">忽略</button>
+                  </div>
                 </div>
               `).join('')}
             </article>
           ` : ''}
 
+          ${routines.length > 0 ? `
+            <div class="dsh-strip">
+              <span>左侧栏有 ${routines.length} 条系统早晚盘对话可归档清理</span>
+              <button type="button" class="dsh-btn xs ghost" data-action="consolidate-routines">一键清理</button>
+            </div>
+          ` : ''}
+
           ${recentSessions.length ? `
-            <article class="dsh-card">
-              <div class="dsh-session-top">
-                <span class="dsh-session-title">昨天遗留的进行中对话</span>
-                <span class="dsh-time">${recentSessions.length} 个</span>
-              </div>
-              ${recentSessions.map((s) => `
+            <article class="dsh-card muted-card">
+              <button type="button" class="dsh-fold-toggle" style="padding:0;" data-action="toggle-yesterday-sessions">
+                <span class="dsh-session-title">昨天未收尾的对话（${recentSessions.length}）</span>
+                <span>${state.showYesterdaySessions ? '收起 ▴' : '展开 ▾'}</span>
+              </button>
+              ${state.showYesterdaySessions ? recentSessions.map((s) => `
                 <div class="dsh-todo-row">
                   <div class="dsh-carry-text">
-                    <div>${esc(s.origin)}</div>
-                    <div class="dsh-carry-meta">${esc(s.project)} · ${s.turns} 轮 · 最新：${esc(s.latest)}</div>
+                    <div>${esc(s.displayTitle)}</div>
+                    <div class="dsh-carry-meta">${esc(s.displayProject)} · ${s.turns} 轮 · 最新：${esc(s.latest)}</div>
                   </div>
-                  <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">接着聊</button>
+                  <div class="dsh-action-group" style="flex:none;">
+                    <button type="button" class="dsh-btn xs soft" data-action="open-conv" data-id="${esc(s.id)}">接着聊</button>
+                    <button type="button" class="dsh-btn xs ghost" data-action="yesterday-ignore" data-id="${esc(s.id)}">忽略</button>
+                  </div>
                 </div>
-              `).join('')}
+              `).join('') : ''}
             </article>
           ` : ''}
         </div>
@@ -699,7 +797,7 @@
             </div>
             <div class="dsh-action-group">
               <button type="button" class="dsh-btn xs ghost" data-action="pin-collapse" title="${state.pinWidget.collapsed ? '展开' : '折叠'}">${state.pinWidget.collapsed ? '展开' : '收起'}</button>
-              <button type="button" class="dsh-btn xs ghost" data-action="pin-open-main" title="打开任务总管">总管</button>
+              <button type="button" class="dsh-btn xs ghost" data-action="pin-open-main" title="打开任务管理">任务</button>
               <button type="button" class="dsh-btn xs ghost" data-action="toggle-pin-widget" title="取消钉在最前">✕</button>
             </div>
           </div>
@@ -743,11 +841,11 @@
       const g = resolveShellGeom();
 
       root.innerHTML = `
-        <div class="dsh-shell" data-shell ${state.open ? '' : 'hidden'} style="left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px;" role="dialog" aria-label="任务总管">
+        <div class="dsh-shell" data-shell ${state.open ? '' : 'hidden'} style="left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px;" role="dialog" aria-label="任务管理">
           <header class="dsh-header" data-drag title="按住拖动位置，双击恢复侧栏吸附">
             <div class="dsh-brand">
               <span class="dsh-brand-dot"></span>
-              <h2 class="dsh-title">任务总管</h2>
+              <h2 class="dsh-title">任务管理</h2>
               <span class="dsh-sub">会话脉络 · 便签行囊</span>
             </div>
             <div class="dsh-header-actions">
@@ -834,8 +932,11 @@
               <div class="dsh-scroll" data-scroll-key="right">
                 ${notes.length === 0 ? `
                   <div class="dsh-empty">行囊里还是空的。<br/>随手记一条，随时一键生成新会话。</div>
-                ` : notes.map((n) => `
-                  <article class="dsh-card">
+                ` : notes.map((n, idx) => {
+                  const noteMenuOpen = state.openCardMenuId === `note:${n.id}`;
+                  const menuUp = notes.length > 1 && idx === notes.length - 1;
+                  return `
+                  <article class="dsh-card${noteMenuOpen ? ' menu-open' : ''}">
                     <div class="dsh-note-meta">
                       <div class="dsh-action-group">
                         ${n.pinned ? '<span class="dsh-tag">置顶</span>' : ''}
@@ -863,15 +964,24 @@
                         </div>
                         <div class="dsh-action-group">
                           <button type="button" class="dsh-btn xs ghost" data-action="note-edit-open" data-id="${esc(n.id)}">编辑</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-copy" data-id="${esc(n.id)}">复制</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-pin" data-id="${esc(n.id)}">${n.pinned ? '取消置顶' : '置顶'}</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-archive" data-id="${esc(n.id)}">${n.status === 'archived' ? '恢复' : '归档'}</button>
-                          <button type="button" class="dsh-btn xs ghost" data-action="note-delete" data-id="${esc(n.id)}">删</button>
+                          <div class="dsh-menu-wrap">
+                            <button type="button" class="dsh-btn xs ghost" data-action="note-menu-toggle" data-id="${esc(n.id)}" title="更多便签操作">⋯</button>
+                            ${noteMenuOpen ? `
+                              <div class="dsh-card-menu compact${menuUp ? ' up' : ''}">
+                                <button type="button" class="dsh-menu-opt" data-action="note-copy" data-id="${esc(n.id)}"><span>复制</span></button>
+                                <button type="button" class="dsh-menu-opt" data-action="note-pin" data-id="${esc(n.id)}"><span>${n.pinned ? '取消置顶' : '置顶'}</span></button>
+                                <button type="button" class="dsh-menu-opt" data-action="note-archive" data-id="${esc(n.id)}"><span>${n.status === 'archived' ? '恢复' : '归档'}</span></button>
+                                <div class="dsh-card-menu-sep"></div>
+                                <button type="button" class="dsh-menu-opt danger" data-action="note-delete" data-id="${esc(n.id)}"><span>删除</span></button>
+                              </div>
+                            ` : ''}
+                          </div>
                         </div>
                       </div>
                     `}
                   </article>
-                `).join('')}
+                `;
+                }).join('')}
               </div>
             </section>
           </div>
@@ -1136,6 +1246,7 @@
         }
         if (action === 'toggle-settings') { state.settingsOpen = !state.settingsOpen; render(); return; }
         if (action === 'note-edit-open') {
+          state.openCardMenuId = '';
           const n = state.notes.find((x) => x.id === id);
           if (!n) return;
           state.editingNoteId = id;
@@ -1208,6 +1319,13 @@
         if (action === 'card-menu-toggle') {
           e.stopPropagation();
           state.openCardMenuId = state.openCardMenuId === id ? '' : id;
+          render();
+          return;
+        }
+        if (action === 'note-menu-toggle') {
+          e.stopPropagation();
+          const key = `note:${id}`;
+          state.openCardMenuId = state.openCardMenuId === key ? '' : key;
           render();
           return;
         }
@@ -1431,6 +1549,36 @@
           }
           return;
         }
+        if (action === 'handoff-ignore') {
+          const idx = Number(target.dataset.idx);
+          const item = (state.todayBrief?.handoffs || [])[idx];
+          if (item) {
+            state.ignoredHandoffs[handoffKey(item)] = true;
+            saveJson(IGNORED_HANDOFFS_KEY, state.ignoredHandoffs);
+            showToast('已忽略该条交接');
+            render();
+          }
+          return;
+        }
+        if (action === 'toggle-done-todos') {
+          state.showDoneTodos = !state.showDoneTodos;
+          render();
+          return;
+        }
+        if (action === 'toggle-yesterday-sessions') {
+          state.showYesterdaySessions = !state.showYesterdaySessions;
+          render();
+          return;
+        }
+        if (action === 'yesterday-ignore') {
+          if (id) {
+            state.ignoredYesterday[id] = true;
+            saveJson(IGNORED_YESTERDAY_KEY, state.ignoredYesterday);
+            showToast('已忽略该条历史对话');
+            render();
+          }
+          return;
+        }
         if (action === 'carry-start') {
           const item = state.carryovers.find((c) => c.id === id);
           if (item) {
@@ -1482,21 +1630,26 @@
           return;
         }
         if (action === 'note-copy') {
+          state.openCardMenuId = '';
           const n = state.notes.find((x) => x.id === id);
           if (n && navigator.clipboard) navigator.clipboard.writeText(n.content).then(() => showToast('已复制便签内容')).catch(() => {});
+          render();
           return;
         }
         if (action === 'note-pin') {
+          state.openCardMenuId = '';
           const n = state.notes.find((x) => x.id === id);
           if (n) { await rpc('note_update', { id, pinned: !n.pinned }); await refreshAll(); }
           return;
         }
         if (action === 'note-archive') {
+          state.openCardMenuId = '';
           const n = state.notes.find((x) => x.id === id);
           if (n) { await rpc('note_update', { id, status: n.status === 'archived' ? 'active' : 'archived' }); await refreshAll(); }
           return;
         }
         if (action === 'note-delete') {
+          state.openCardMenuId = '';
           await rpc('note_delete', { id });
           showToast('已删除便签');
           await refreshAll();

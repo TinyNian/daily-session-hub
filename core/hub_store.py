@@ -24,7 +24,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/2026工作间"
         ),
         "focus_dir": "00_专注区",
-        "plugin_label": "任务总管",
+        "plugin_label": "任务管理",
         "session_tab_label": "任务管理",
     },
     "server": {

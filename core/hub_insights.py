@@ -109,14 +109,18 @@ def fetch_tiny_inbox_todos() -> list[dict[str, Any]]:
             title = str(t.get("title") or t.get("task") or t.get("text") or "").strip()
             if not uid or not title:
                 continue
-            sender = str(t.get("sender") or "")
-            thread = str(t.get("thread_title") or "")
+            sender_raw = t.get("sender")
+            if isinstance(sender_raw, dict):
+                sender = str(sender_raw.get("name") or sender_raw.get("display_name") or "").strip()
+            else:
+                sender = str(sender_raw or "").strip()
+            thread = str(t.get("thread_title") or "").strip()
             ctx_parts = [x for x in (thread, sender) if x]
             out.append(
                 {
                     "uid": uid,
                     "title": title[:120],
-                    "context": "收件箱 · " + " · ".join(ctx_parts) if ctx_parts else "来源：收件箱",
+                    "context": " · ".join(ctx_parts) if ctx_parts else "收件箱",
                     "done": bool(t.get("done")),
                     "source": "tiny-inbox",
                 }
@@ -144,12 +148,75 @@ def toggle_tiny_inbox_todo(uid: str, done: bool) -> dict[str, Any]:
         return {"ok": False, "error": str(e)}
 
 
-def _scan_handoffs() -> list[dict[str, str]]:
-    """Scan recent handoff / 交接 files in 00_专注区 for items meant for today."""
+def _parse_handoff_entry(cleaned: str, source_name: str, section: str, today_iso: str) -> dict[str, Any]:
+    """Parse raw markdown bullet into structured project/handoff item with urgency signal."""
+    name = cleaned
+    next_action = ""
+    active_date = ""
+    kind = "handoff"
+
+    # Match project table style: 项目名（推进中｜最近活跃：2026-12-08）：下一步动作
+    m_proj = re.match(
+        r"^(.+?)[（(]([^）)]+)[）)]\s*[：:]\s*(.+)$",
+        cleaned,
+    )
+    if m_proj:
+        name = m_proj.group(1).strip()
+        meta_part = m_proj.group(2).strip()
+        next_action = m_proj.group(3).strip()
+        kind = "project"
+        m_dt = re.search(r"(\d{4}-\d{2}-\d{2}|\d{2}-\d{2})", meta_part)
+        if m_dt:
+            active_date = m_dt.group(1)
+    else:
+        m_colon = re.match(r"^([^：:]{2,26})[：:]\s*(.+)$", cleaned)
+        if m_colon:
+            name = m_colon.group(1).strip()
+            next_action = m_colon.group(2).strip()
+
+    today_md = today_iso[5:]  # MM-DD
+    today_slash = today_md.replace("-", "/")
+    hay = f"{name} {next_action}"
+    has_today = any(tok in hay for tok in (today_iso, today_md, today_slash, "今天", "今日"))
+    m_time = re.search(r"\b(\d{1,2}:\d{2})\b", hay)
+    time_hint = ""
+    if has_today and m_time:
+        time_hint = f"今天 {m_time.group(1)}"
+    elif has_today:
+        time_hint = "今天"
+
+    return {
+        "title": cleaned[:100],
+        "name": name[:48],
+        "next_action": next_action[:110],
+        "active_date": active_date,
+        "kind": kind,
+        "is_today_urgent": bool(has_today),
+        "time_hint": time_hint,
+        "section": section,
+        "source": source_name,
+    }
+
+
+def _scan_handoffs() -> list[dict[str, Any]]:
+    """Scan recent handoff / project files in 00_专注区, skipping chat/commit/file noise sections."""
     _, focus_dir, handover_dir = _workspace_paths()
-    items: list[dict[str, str]] = []
+    items: list[dict[str, Any]] = []
     seen: set[str] = set()
     cutoff = time.time() - 5 * 86400
+    today_iso = logical_date_str()
+
+    # Sections in daily brief files that are pure raw stream noise, not actionable handoffs
+    NOISE_SECTION_KWS = (
+        "飞书工作群",
+        "微信",
+        "代码仓库",
+        "坚果云",
+        "苹果日历",
+        "其他近期会话",
+        "重点关注微信群",
+        "左侧栏",
+    )
 
     candidates: list[Path] = []
     if focus_dir.exists():
@@ -168,50 +235,125 @@ def _scan_handoffs() -> list[dict[str, str]]:
             text = fp.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
+        section = ""
         for line in text.splitlines():
             s = line.strip()
-            if not s or not re.match(r"^[-*]\s+", s):
+            if not s:
+                continue
+            if s.startswith("#"):
+                section = s.lstrip("#").strip()
+                continue
+            if any(nk in section for nk in NOISE_SECTION_KWS):
+                continue
+            if not re.match(r"^[-*]\s+", s):
+                continue
+            # Skip already checked items
+            if re.match(r"^[-*]\s*\[[xX]\]", s):
                 continue
             cleaned = re.sub(r"^[-*]\s*(?:\[\s\]\s*)?", "", s)
             cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", cleaned)
             cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned).strip()
-            if len(cleaned) < 5 or cleaned in seen:
+            if len(cleaned) < 5:
                 continue
-            if any(kw in cleaned.lower() for kw in ("handoff", "今天", "今日", "明天", "待", "确认", "交接", "推进", "跟进")):
-                seen.add(cleaned)
-                items.append({"title": cleaned[:100], "source": fp.name})
-                if len(items) >= 6:
-                    return items
-    return items
+            # Skip raw chat log lines like "群名 [12-10 20:02] — ..."
+            if re.search(r"\[\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*[—–-]", cleaned):
+                continue
+            if not any(kw in cleaned.lower() for kw in ("handoff", "今天", "今日", "明天", "待", "确认", "交接", "推进", "跟进")):
+                continue
+            entry = _parse_handoff_entry(cleaned, fp.name, section, today_iso)
+            dedup_key = entry["name"].lower()
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            items.append(entry)
+            if len(items) >= 10:
+                break
+
+    # Sort: today urgent items first, then most recently active date
+    items.sort(key=lambda x: (not x["is_today_urgent"], x["active_date"] == "", -(int(x["active_date"].replace("-", "")) if re.match(r"^\d{4}-\d{2}-\d{2}$", x["active_date"]) else 0)))
+    return items[:6]
 
 
 def _scan_yesterday_sessions() -> list[dict[str, Any]]:
-    """Find non-routine sessions from yesterday (or last 36h) that likely still need follow-up."""
-    today_d = logical_date_str()
+    """Find non-routine sessions strictly from yesterday that likely still need follow-up."""
     yest_d = logical_date_str(datetime.now(BEIJING_TZ) - timedelta(days=1))
     scanned = _scan_local_transcripts(days=3)
+
+    # Load saved titles from session_meta for cleaner display
+    meta_map: dict[str, dict[str, str]] = {}
+    try:
+        hub_store.init_db()
+        with hub_store.connect() as conn:
+            for r in conn.execute("SELECT conversation_id, suggested_title, project_label FROM session_meta").fetchall():
+                meta_map[r["conversation_id"]] = {
+                    "suggested_title": r["suggested_title"] or "",
+                    "project_label": r["project_label"] or "",
+                }
+    except Exception:
+        pass
+
+    SYSTEM_ROLE_PREFIXES = (
+        "你是小七的 ai 伙伴",
+        "你是小七的ai伙伴",
+        "你是",
+        "执行自动巡检",
+        "定时巡检",
+    )
+
     out: list[dict[str, Any]] = []
     for s in scanned:
         if s["is_routine"]:
             continue
-        if s["date"] in (yest_d, today_d) and s["turns"] >= 2:
-            out.append(
-                {
-                    "id": s["id"],
-                    "date": s["date"],
-                    "project": s["project"],
-                    "origin": s["origin"],
-                    "latest": s["latest"],
-                    "turns": s["turns"],
-                }
-            )
-            if len(out) >= 5:
+        # Strictly yesterday only — never mix today's active chats into "yesterday's leftovers"
+        if s["date"] != yest_d:
+            continue
+        if s["turns"] < 2:
+            continue
+        origin_low = str(s.get("origin") or "").strip().lower()
+        latest_low = str(s.get("latest") or "").strip().lower()
+        if any(origin_low.startswith(p) for p in SYSTEM_ROLE_PREFIXES):
+            continue
+        if "巡检机制" in latest_low or (s["turns"] >= 40 and "每 2 小时" in latest_low):
+            continue
+
+        meta = meta_map.get(s["id"], {})
+        display_title = meta.get("suggested_title") or s["origin"]
+        proj = meta.get("project_label") or s["project"]
+        out.append(
+            {
+                "id": s["id"],
+                "date": s["date"],
+                "project": proj,
+                "title": display_title,
+                "origin": s["origin"],
+                "latest": s["latest"],
+                "turns": s["turns"],
+            }
+        )
+        if len(out) >= 5:
+            break
+    return out
+
+
+def _dedup_carryovers(carryovers: list[dict[str, Any]], inbox_todos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Remove local carryovers that duplicate an existing Tiny Inbox todo."""
+    inbox_titles = [re.sub(r"\s+", "", str(t.get("title") or "")).lower() for t in inbox_todos if t.get("title")]
+    out: list[dict[str, Any]] = []
+    for c in carryovers:
+        ct = re.sub(r"\s+", "", str(c.get("title") or "")).lower()
+        # Check if an inbox todo title is contained in the carryover or vice versa (for titles >= 6 chars)
+        dup = False
+        for it in inbox_titles:
+            if len(it) >= 6 and (it in ct or ct in it):
+                dup = True
                 break
+        if not dup:
+            out.append(c)
     return out
 
 
 def build_today_brief() -> dict[str, Any]:
-    """Build a human-friendly morning/daily launch brief with Tiny Inbox todos, handoffs, and carryover sessions."""
+    """Build a prioritized, scannable daily brief: focus -> actions -> yesterday context."""
     ws, focus_dir, handover_dir = _workspace_paths()
     latest_open: dict[str, Any] | None = None
     latest_close: dict[str, Any] | None = None
@@ -237,37 +379,71 @@ def build_today_brief() -> dict[str, Any]:
                 break
 
     sync_res = sync_carryovers_deep()
-    carryovers = hub_store.list_carryovers(include_done=True)
+    raw_carryovers = hub_store.list_carryovers(include_done=True)
     inbox_todos = fetch_tiny_inbox_todos()
+    carryovers = _dedup_carryovers(raw_carryovers, inbox_todos)
     handoffs = _scan_handoffs()
     recent_sessions = _scan_yesterday_sessions()
 
     open_local = [c for c in carryovers if not c.get("done")]
     open_inbox = [t for t in inbox_todos if not t.get("done")]
 
-    # Build plain-spoken human summary lines
+    # Build Layer 1: Focus items (max 3 highest-priority items for today)
+    focus_items: list[dict[str, Any]] = []
+    for idx, h in enumerate(handoffs):
+        if h.get("is_today_urgent"):
+            focus_items.append(
+                {
+                    "type": "handoff",
+                    "idx": idx,
+                    "badge": h.get("time_hint") or "今日节点",
+                    "title": h.get("name") or h.get("title"),
+                    "detail": h.get("next_action") or "",
+                    "source": h.get("source") or "",
+                    "key": f"{h.get('source', '')}::{h.get('title', '')}",
+                }
+            )
+            if len(focus_items) >= 2:
+                break
+    for t in open_inbox:
+        if len(focus_items) >= 3:
+            break
+        focus_items.append(
+            {
+                "type": "inbox",
+                "id": t["uid"],
+                "badge": "收件箱待办",
+                "title": t["title"],
+                "detail": t.get("context") or "",
+                "key": f"inbox::{t['uid']}",
+            }
+        )
+    for c in open_local:
+        if len(focus_items) >= 3:
+            break
+        focus_items.append(
+            {
+                "type": "carryover",
+                "id": c["id"],
+                "badge": "今日待办",
+                "title": c["title"],
+                "detail": c.get("context") or "",
+                "key": f"carry::{c['id']}",
+            }
+        )
+
+    # Keep concise summary_lines for backward compatibility
     summary_lines: list[str] = []
-    if recent_sessions:
-        tops = "、".join(f"「{s['origin'][:14]}」" for s in recent_sessions[:2])
-        summary_lines.append(f"最近还有 {len(recent_sessions)} 个在推进中的对话，主要围绕 {tops}。")
-    else:
-        summary_lines.append("昨天没有积压未收尾的对话，今天可以轻装起步。")
-
-    if handoffs:
-        summary_lines.append(f"有 {len(handoffs)} 条交接（Handoff）提醒今天跟进，重点是「{handoffs[0]['title'][:24]}」。")
-
+    if focus_items:
+        summary_lines.append(f"今日焦点 {len(focus_items)} 项，首要关注「{focus_items[0]['title'][:24]}」。")
     if open_inbox or open_local:
-        parts = []
-        if open_inbox:
-            parts.append(f"收件箱待办 {len(open_inbox)} 条")
-        if open_local:
-            parts.append(f"工作间待办 {len(open_local)} 条")
-        summary_lines.append(f"当前待办共 {len(open_inbox) + len(open_local)} 条（{' + '.join(parts)}），勾选收件箱待办会双向同步。")
-    else:
-        summary_lines.append("收件箱和工作间目前都没有未完成待办。")
+        summary_lines.append(f"待办共 {len(open_inbox) + len(open_local)} 项未完成。")
+    if recent_sessions:
+        summary_lines.append(f"昨天有 {len(recent_sessions)} 个未收尾对话可接续。")
 
     return {
         "date": logical_date_str(),
+        "focus_items": focus_items,
         "summary_lines": summary_lines,
         "inbox_todos": inbox_todos,
         "handoffs": handoffs,
@@ -632,10 +808,10 @@ def push_idea_to_harness_board(title: str, detail: str, evidence: str = "", cate
                 "严重度": "P2 体验优化",
                 "问题类型": category or "外部新玩法引入",
                 "问题来源": "系统体检发现",
-                "关联项目": "2026工作间全局 / 任务总管洞察",
+                "关联项目": "2026工作间全局 / 任务管理洞察",
                 "复现语句与现象": f"{detail}" + (f"\n依据会话：{evidence}" if evidence else ""),
                 "预计改动位置": "待 Harness 产品经理评估",
-                "新开窗口实测结果": "由任务总管周期洞察一键转入，待排期。",
+                "新开窗口实测结果": "由任务管理周期洞察一键转入，待排期。",
             }
             req2 = urllib.request.Request(
                 "https://open.feishu.cn/open-apis/bitable/v1/apps/NtZabOmiTaoePBs4xjVc2g22n2c/tables/tblPjG9GArGZKQZx/records",
@@ -662,10 +838,10 @@ def push_idea_to_harness_board(title: str, detail: str, evidence: str = "", cate
                         "P2 体验优化",
                         category or "外部新玩法引入",
                         "系统体检发现",
-                        "2026工作间全局 / 任务总管洞察",
+                        "2026工作间全局 / 任务管理洞察",
                         f"{detail}" + (f"（依据：{evidence}）" if evidence else ""),
                         "待 Harness 产品经理评估",
-                        "由任务总管周期洞察一键转入，待排期。",
+                        "由任务管理周期洞察一键转入，待排期。",
                     ]
                 )
         except Exception:
